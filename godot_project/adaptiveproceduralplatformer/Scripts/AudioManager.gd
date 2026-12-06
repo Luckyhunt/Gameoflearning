@@ -1,94 +1,148 @@
 ## ============================================================
-## AudioManager.gd — Global Audio & Sound Management System
+## AudioManager.gd — Global Audio & Bus Management System
 ## ============================================================
 ## Handles:
-## - Background Music (BGM) playback with volume and pause controls
-## - Polyphonic Sound Effects (SFX) pooling for zero cutoff
-## - UI button audio binding (hover & click)
-## - Volume sliders and mute toggling
+## - Dedicated Godot Audio Buses: Master, Music, SFX, UI
+## - Background Music (BGM) with loop, pause, and clean shutdown
+## - Polyphonic Sound Effects (SFX) pooling + anti-overlap throttle
+## - UI button hover & click binding
 ## ============================================================
 
 extends Node
 
-# Audio buses / volume settings
 var master_volume: float = 1.0
 var music_volume: float = 0.8
 var sfx_volume: float = 0.9
 var is_muted: bool = false
 
-# Nodes
 var _music_player: AudioStreamPlayer
+var _ui_player: AudioStreamPlayer
 var _sfx_pool: Array[AudioStreamPlayer] = []
 const SFX_POOL_SIZE: int = 12
 
-# Loaded sound streams
 var _sounds: Dictionary = {}
 var _music_stream: AudioStream = null
+var _last_play_msec: Dictionary = {}
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS # Continue audio during pause
-	
-	# Create music player
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_audio_buses()
+
 	_music_player = AudioStreamPlayer.new()
 	_music_player.name = "MusicPlayer"
-	_music_player.bus = "Master"
+	_music_player.bus = "Music"
 	add_child(_music_player)
-	
-	# Create SFX pool
+
+	_ui_player = AudioStreamPlayer.new()
+	_ui_player.name = "UISFXPlayer"
+	_ui_player.bus = "UI"
+	add_child(_ui_player)
+
 	for i in range(SFX_POOL_SIZE):
 		var player := AudioStreamPlayer.new()
 		player.name = "SFXPlayer_%d" % i
-		player.bus = "Master"
+		player.bus = "SFX"
 		add_child(player)
 		_sfx_pool.append(player)
-		
-	# Preload sounds
+
 	_load_sound("jump", "res://Assets/sounds/jump.wav")
 	_load_sound("coin", "res://Assets/sounds/coin.wav")
 	_load_sound("hurt", "res://Assets/sounds/hurt.wav")
 	_load_sound("explosion", "res://Assets/sounds/explosion.wav")
 	_load_sound("power_up", "res://Assets/sounds/power_up.wav")
 	_load_sound("tap", "res://Assets/sounds/tap.wav")
-	
-	# Preload music
+
 	var music_path := "res://Assets/music/time_for_adventure.mp3"
 	if ResourceLoader.exists(music_path):
 		_music_stream = load(music_path)
-		
-	print("[AudioManager] Initialized with %d SFX channels" % SFX_POOL_SIZE)
+		if _music_stream is AudioStreamMP3:
+			(_music_stream as AudioStreamMP3).loop = true
+
+	_apply_bus_volumes()
+
+func _exit_tree() -> void:
+	if _music_player:
+		_music_player.stop()
+		_music_player.stream = null
+	if _ui_player:
+		_ui_player.stop()
+		_ui_player.stream = null
+	for p in _sfx_pool:
+		if is_instance_valid(p):
+			p.stop()
+			p.stream = null
+	_sounds.clear()
+	_music_stream = null
+
+func _setup_audio_buses() -> void:
+	for bus_name in ["Music", "SFX", "UI"]:
+		if AudioServer.get_bus_index(bus_name) == -1:
+			var idx := AudioServer.bus_count
+			AudioServer.add_bus(idx)
+			AudioServer.set_bus_name(idx, bus_name)
+			AudioServer.set_bus_send(idx, "Master")
+
+func _apply_bus_volumes() -> void:
+	var master_idx := AudioServer.get_bus_index("Master")
+	var music_idx := AudioServer.get_bus_index("Music")
+	var sfx_idx := AudioServer.get_bus_index("SFX")
+	var ui_idx := AudioServer.get_bus_index("UI")
+
+	if master_idx >= 0:
+		AudioServer.set_bus_mute(master_idx, is_muted or master_volume <= 0.001)
+		AudioServer.set_bus_volume_db(master_idx, linear_to_db(maxf(master_volume, 0.0001)))
+	if music_idx >= 0:
+		AudioServer.set_bus_mute(music_idx, music_volume <= 0.001)
+		AudioServer.set_bus_volume_db(music_idx, linear_to_db(maxf(music_volume, 0.0001)) - 4.0)
+	if sfx_idx >= 0:
+		AudioServer.set_bus_mute(sfx_idx, sfx_volume <= 0.001)
+		AudioServer.set_bus_volume_db(sfx_idx, linear_to_db(maxf(sfx_volume, 0.0001)))
+	if ui_idx >= 0:
+		AudioServer.set_bus_mute(ui_idx, sfx_volume <= 0.001)
+		AudioServer.set_bus_volume_db(ui_idx, linear_to_db(maxf(sfx_volume, 0.0001)))
 
 func _load_sound(key: String, path: String) -> void:
 	if ResourceLoader.exists(path):
 		var stream: AudioStream = load(path)
 		if stream:
 			_sounds[key] = stream
-			print("[AudioManager] Loaded sound: %s -> %s" % [key, path])
 	else:
 		push_warning("[AudioManager] Sound file not found: " + path)
 
-## Play a named sound effect
 func play_sound(key: String, pitch_scale: float = 1.0, volume_offset_db: float = 0.0) -> void:
-	if is_muted or sfx_volume <= 0.001:
+	if is_muted or master_volume <= 0.001 or sfx_volume <= 0.001:
 		return
 	if not _sounds.has(key):
 		return
-		
+
+	# Prevent rapid overlapping spam of identical SFX within 45ms
+	var now_msec := Time.get_ticks_msec()
+	var prev_msec: int = int(_last_play_msec.get(key, -1000))
+	if now_msec - prev_msec < 45:
+		return
+	_last_play_msec[key] = now_msec
+
 	var stream: AudioStream = _sounds[key]
+	if key == "tap" and _ui_player:
+		_ui_player.stream = stream
+		_ui_player.pitch_scale = pitch_scale
+		_ui_player.volume_db = clampf(volume_offset_db, -40.0, 0.0)
+		_ui_player.play()
+		return
+
 	var player: AudioStreamPlayer = _get_available_sfx_player()
 	if player:
 		player.stream = stream
 		player.pitch_scale = pitch_scale
-		var db_vol: float = linear_to_db(sfx_volume * master_volume) + volume_offset_db
-		player.volume_db = clampf(db_vol, -80.0, 6.0)
+		player.volume_db = clampf(volume_offset_db, -40.0, 0.0)
 		player.play()
 
-## Play background music
-func play_music(loop: bool = true, volume_offset_db: float = -6.0) -> void:
+func play_music(_loop: bool = true, _volume_offset_db: float = -4.0) -> void:
 	if _music_stream == null or _music_player == null:
 		return
 	if _music_player.stream != _music_stream:
 		_music_player.stream = _music_stream
-	_update_music_volume(volume_offset_db)
+	_apply_bus_volumes()
 	if not _music_player.playing:
 		_music_player.play()
 
@@ -106,40 +160,31 @@ func resume_music() -> void:
 
 func toggle_mute() -> bool:
 	is_muted = !is_muted
-	if is_muted:
-		if _music_player: _music_player.volume_db = -80.0
-	else:
-		_update_music_volume()
+	_apply_bus_volumes()
 	return is_muted
+
+func set_muted(m: bool) -> void:
+	is_muted = m
+	_apply_bus_volumes()
 
 func set_master_volume(vol: float) -> void:
 	master_volume = clampf(vol, 0.0, 1.0)
-	_update_music_volume()
+	_apply_bus_volumes()
 
 func set_music_volume(vol: float) -> void:
 	music_volume = clampf(vol, 0.0, 1.0)
-	_update_music_volume()
+	_apply_bus_volumes()
 
 func set_sfx_volume(vol: float) -> void:
 	sfx_volume = clampf(vol, 0.0, 1.0)
-
-func _update_music_volume(offset_db: float = -6.0) -> void:
-	if _music_player == null:
-		return
-	if is_muted or music_volume <= 0.001 or master_volume <= 0.001:
-		_music_player.volume_db = -80.0
-	else:
-		var db_vol: float = linear_to_db(music_volume * master_volume) + offset_db
-		_music_player.volume_db = clampf(db_vol, -80.0, 6.0)
+	_apply_bus_volumes()
 
 func _get_available_sfx_player() -> AudioStreamPlayer:
 	for p in _sfx_pool:
 		if not p.playing:
 			return p
-	# Steal first if none free
 	return _sfx_pool[0] if _sfx_pool.size() > 0 else null
 
-## Recursively binds button hover and click sound to all Buttons in a node subtree
 func hook_buttons(root: Node) -> void:
 	if root is Button:
 		_bind_button(root as Button)
@@ -153,7 +198,7 @@ func _bind_button(btn: Button) -> void:
 		btn.pressed.connect(_on_btn_pressed)
 
 func _on_btn_hover() -> void:
-	play_sound("tap", 1.2, -4.0)
+	play_sound("tap", 1.18, -6.0)
 
 func _on_btn_pressed() -> void:
-	play_sound("tap", 1.0, 0.0)
+	play_sound("tap", 1.0, -2.0)

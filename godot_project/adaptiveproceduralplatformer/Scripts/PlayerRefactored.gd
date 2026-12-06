@@ -27,9 +27,11 @@ var _anim_timer: float = 0.0
 var _anim_frame_idx: int = 0
 const IDLE_FRAMES: Array[int] = [0, 1, 2, 3]
 const RUN_FRAMES: Array[int] = [16, 17, 18, 19, 20, 21, 22, 23]
-const JUMP_FRAME: int = 24
-const FALL_FRAME: int = 25
+const JUMP_FRAME: int = 41
+const FALL_FRAME: int = 19
 const HIT_FRAMES: Array[int] = [48, 49, 50, 51]
+const DEATH_FRAME: int = 59
+const BASE_SPRITE_SCALE: Vector2 = Vector2(1.5, 1.5)
 
 # Visual manager reference
 var _visual_manager: Node = null
@@ -81,6 +83,8 @@ func setup(spawn_world: Vector2, lives: int) -> void:
 		_camera.reset_camera_to_target()
 
 func _physics_process(delta: float) -> void:
+	if _health and _health.get_lives() <= 0:
+		return
 	_movement.update(delta)
 	_health.update(delta)
 	_analytics.update(delta)
@@ -89,13 +93,15 @@ func _physics_process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
 		emit_signal("request_pause")
-	if event is InputEventKey and event.pressed:
-		if event.keycode == KEY_R:
-			emit_signal("request_restart")
 
 # ── Component signal handlers ──────────────────────────────────────
 func _on_movement_state_changed(state: PlayerEnums.MovementState) -> void:
-	# Update animation based on movement state
+	if state == PlayerEnums.MovementState.DEAD and _health and _health.get_lives() > 0:
+		_health.take_damage(PlayerEnums.DeathType.FALL)
+	if state == PlayerEnums.MovementState.JUMP and _sprite:
+		var tw := create_tween()
+		_sprite.scale = Vector2(BASE_SPRITE_SCALE.x * 0.86, BASE_SPRITE_SCALE.y * 1.14)
+		tw.tween_property(_sprite, "scale", BASE_SPRITE_SCALE, 0.14).set_ease(Tween.EASE_OUT)
 	_update_animation(state)
 
 func _on_ground_state_changed(_state: PlayerEnums.GroundState) -> void:
@@ -159,11 +165,15 @@ func _on_jump_attempted() -> void:
 
 func _on_jump_landed() -> void:
 	_analytics.record_jump_landed()
+	if _sprite:
+		var tw := create_tween()
+		_sprite.scale = Vector2(BASE_SPRITE_SCALE.x * 1.15, BASE_SPRITE_SCALE.y * 0.85)
+		tw.tween_property(_sprite, "scale", BASE_SPRITE_SCALE, 0.12).set_ease(Tween.EASE_OUT)
 	# Spawn landing particles
 	if _visual_manager:
-		_visual_manager.call("spawn_landing", global_position)
+		_visual_manager.call("spawn_landing", global_position + Vector2(0, 14))
 	if _camera:
-		_camera.trigger_shake(2.0, 0.1)
+		_camera.trigger_shake(1.8, 0.08)
 
 # ── Animation ───────────────────────────────────────────────────────
 func _update_animation(state: PlayerEnums.MovementState) -> void:
@@ -210,7 +220,7 @@ func _update_knight_animation(delta: float) -> void:
 		PlayerEnums.MovementState.FALL:
 			spr.frame = FALL_FRAME
 		PlayerEnums.MovementState.DEAD:
-			spr.frame = 48
+			spr.frame = DEATH_FRAME
 
 # ── Public accessors (for Main.gd compatibility) ─────────────────────
 func get_lives() -> int:
@@ -231,25 +241,49 @@ func get_coins() -> int:
 func get_timer() -> float:
 	return _analytics.get_timer()
 
-func reset_level_stats() -> void:
+func reset_level_stats(initial_lives: int = 3) -> void:
 	_analytics.reset()
 	_movement.reset_stats()
+	_movement.stop()
 	_health.reset_checkpoint()
-	_health.reset_lives(3)
+	_health.reset_lives(initial_lives)
+	_anim_timer = 0.0
+	_anim_frame_idx = 0
+	if _sprite and _sprite is Sprite2D:
+		var spr := _sprite as Sprite2D
+		spr.modulate = Color.WHITE
+		spr.scale = BASE_SPRITE_SCALE
+		spr.frame = IDLE_FRAMES[0]
 
 func set_tile_lookup(lookup: Dictionary) -> void:
 	_tile_service.set_tile_lookup(lookup)
 
 func set_camera_bounds(bounds: Rect2) -> void:
+	if _movement and bounds.size.y > 0.0:
+		_movement.set_level_bottom_y(bounds.position.y + bounds.size.y + 140.0)
 	if _camera:
 		_camera.set_level_bounds(bounds)
 		_camera.reset_camera_to_target()
 
+func on_enemy_stomped(enemy_pos: Vector2) -> void:
+	if _visual_manager:
+		_visual_manager.call("spawn_powerup", enemy_pos)
+	if _camera:
+		_camera.trigger_shake(3.0, 0.12)
+
 # ── Legacy compatibility methods (called by Main.gd) ───────────────
 func on_hazard_contact() -> void:
+	if _camera:
+		_camera.trigger_shake(4.5, 0.18)
+	if _visual_manager:
+		_visual_manager.call("spawn_hazard", global_position)
 	_on_hazard_contact()
 
 func on_enemy_contact(enemy_pos: Variant = null) -> void:
+	if _camera:
+		_camera.trigger_shake(4.5, 0.18)
+	if enemy_pos is Vector2 and _movement:
+		_movement.apply_knockback(enemy_pos as Vector2)
 	_on_enemy_contact()
 
 func on_coin_collected(tile_pos: Vector2i) -> void:

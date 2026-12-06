@@ -1,8 +1,8 @@
 ## EntitySpawner.gd
 ## ─────────────────────────────────────────────────────────────────
-## Spawns and manages enemy entities on procedural platforms.
-## Enforces minimum safe distance from player spawn, mixes Green
-## and Purple slimes, and tracks level completion via enemy elimination.
+## Spawns and manages enemy entities and moving platforms.
+## Preserves the exact initial enemy roster per level so complete
+## level restarts (Game Over / R) restore 100% of original enemies.
 ## ─────────────────────────────────────────────────────────────────
 
 extends Node
@@ -12,25 +12,34 @@ const TILE_SIZE: int = 32
 signal enemy_killed(remaining_count: int)
 signal all_enemies_defeated
 
-# Active entities
 var _active_enemies: Array[Node] = []
 var _active_platforms: Array[Node] = []
+var _initial_enemy_specs: Array[Dictionary] = []
 
 func spawn_all(ld: Dictionary) -> void:
 	clear_all()
 	_spawn_enemies(ld)
 	_spawn_platforms(ld)
 
-func clear_all() -> void:
+func clear_enemies() -> void:
 	for e in _active_enemies:
 		if is_instance_valid(e):
+			if e.get_parent():
+				e.get_parent().remove_child(e)
 			e.queue_free()
 	_active_enemies.clear()
 
+func clear_platforms() -> void:
 	for p in _active_platforms:
 		if is_instance_valid(p):
+			if p.get_parent():
+				p.get_parent().remove_child(p)
 			p.queue_free()
 	_active_platforms.clear()
+
+func clear_all() -> void:
+	clear_enemies()
+	clear_platforms()
 
 func get_active_enemy_count() -> int:
 	var count := 0
@@ -46,7 +55,41 @@ func get_active_enemies() -> Array[Node]:
 			valid_list.append(e)
 	return valid_list
 
+func get_initial_enemy_count() -> int:
+	return _initial_enemy_specs.size()
+
+func respawn_original_enemies() -> void:
+	clear_enemies()
+	var enemy_script: Resource = load("res://Scripts/Enemy.gd")
+	if enemy_script == null:
+		push_error("[EntitySpawner] Enemy.gd not found!")
+		return
+	for spec in _initial_enemy_specs:
+		_instantiate_enemy_from_spec(enemy_script, spec)
+	print("[EntitySpawner] Respawned all %d original enemies on level restart" % _active_enemies.size())
+
+func respawn_platforms(ld: Dictionary) -> void:
+	clear_platforms()
+	_spawn_platforms(ld)
+
+func _instantiate_enemy_from_spec(enemy_script: Resource, spec: Dictionary) -> void:
+	var enemy_node := CharacterBody2D.new()
+	enemy_node.set_script(enemy_script)
+	enemy_node.global_position = spec["pos"] as Vector2
+	enemy_node.call(
+		"setup",
+		int(spec["type"]),
+		float(spec["min_x"]),
+		float(spec["max_x"]),
+		spec["tile_lookup"] as Dictionary
+	)
+	enemy_node.connect("enemy_killed", Callable(self, "_on_enemy_killed"))
+	get_parent().add_child(enemy_node)
+	_active_enemies.append(enemy_node)
+
 func _spawn_enemies(ld: Dictionary) -> void:
+	_initial_enemy_specs.clear()
+
 	var enemy_script: Resource = load("res://Scripts/Enemy.gd")
 	if enemy_script == null:
 		push_error("[EntitySpawner] Enemy.gd not found!")
@@ -59,9 +102,8 @@ func _spawn_enemies(ld: Dictionary) -> void:
 
 	# Determine difficulty
 	var diff_str := "MODERATE"
-	var gm := get_node_or_null("/root/GameManager")
-	if gm and "current_difficulty" in gm and str(gm.get("current_difficulty")) != "":
-		diff_str = str(gm.get("current_difficulty")).to_upper()
+	if not GameManager.current_difficulty.is_empty():
+		diff_str = GameManager.current_difficulty.to_upper()
 	elif ld.has("stats"):
 		var stats: Dictionary = ld.get("stats") as Dictionary
 		var diff_score: float = float(stats.get("difficulty_score", 0.4))
@@ -70,24 +112,21 @@ func _spawn_enemies(ld: Dictionary) -> void:
 		elif diff_score < 0.85: diff_str = "ADVANCED"
 		else: diff_str = "EXPERT"
 
-	# Calculate enemy quota based on the 4 difficulty classifications
 	var quota: int = 3
 	var purple_ratio: float = 0.33
 	if diff_str == "BEGINNER":
 		quota = 2
-		purple_ratio = 0.0 # Pure green slimes
+		purple_ratio = 0.0
 	elif diff_str == "MODERATE":
 		quota = 3
-		purple_ratio = 0.34 # 1 purple, 2 green
+		purple_ratio = 0.34
 	elif diff_str == "ADVANCED":
 		quota = 4
-		purple_ratio = 0.50 # 2 purple, 2 green
+		purple_ratio = 0.50
 	elif diff_str == "EXPERT":
 		quota = 5
-		purple_ratio = 0.70 # Mostly purple slimes
+		purple_ratio = 0.70
 
-	# Filter viable platforms: must be at least 200px away from spawn point
-	# and not directly above player spawn column
 	var viable_platforms: Array = []
 	for p_raw in platforms:
 		var p: Dictionary = p_raw as Dictionary
@@ -95,23 +134,21 @@ func _spawn_enemies(ld: Dictionary) -> void:
 		var py: int = int(p.get("y", 0))
 		var plen: int = int(p.get("length", 1))
 		var is_start: bool = bool(p.get("is_start", false))
-		
+
 		if is_start or plen < 2:
 			continue
-			
+
 		var center_world := Vector2((px + plen / 2.0) * TILE_SIZE, py * TILE_SIZE)
 		var dx := absf(center_world.x - spawn_world.x)
 		if center_world.distance_to(spawn_world) >= 200.0 and dx >= 80.0:
 			viable_platforms.append(p)
 
 	if viable_platforms.is_empty():
-		# Fallback: all non-start platforms with distance check
 		for p_raw in platforms:
 			var p: Dictionary = p_raw as Dictionary
 			if not bool(p.get("is_start", false)):
 				viable_platforms.append(p)
 
-	# Shuffle viable platforms for variety
 	viable_platforms.shuffle()
 
 	var to_spawn: int = mini(quota, viable_platforms.size())
@@ -119,7 +156,6 @@ func _spawn_enemies(ld: Dictionary) -> void:
 		to_spawn = 1
 		viable_platforms = [platforms.back()]
 
-	# Build tile lookup for platform edge checking
 	var tiles_2d: Array = ld.get("tiles", []) as Array
 	var tile_lookup: Dictionary = {}
 	for y in range(tiles_2d.size()):
@@ -135,24 +171,21 @@ func _spawn_enemies(ld: Dictionary) -> void:
 		var py: int = int(plat.get("y", 0))
 		var plen: int = int(plat.get("length", 1))
 
-		var enemy_node := CharacterBody2D.new()
-		enemy_node.set_script(enemy_script)
-		
-		# Position standing cleanly on the platform surface
 		var world_x := (px + plen / 2.0) * TILE_SIZE
-		var world_y := py * TILE_SIZE - 2.0
-		enemy_node.global_position = Vector2(world_x, world_y)
-
-		# Explicit platform left and right corner bounds
+		var world_y := py * TILE_SIZE - 0.5
 		var min_patrol_x: float = px * TILE_SIZE + 10.0
 		var max_patrol_x: float = (px + plen) * TILE_SIZE - 10.0
+		var etype: int = 1 if i < purple_count else 0
 
-		var etype = 1 if i < purple_count else 0
-		enemy_node.call("setup", etype, min_patrol_x, max_patrol_x, tile_lookup)
-		enemy_node.connect("enemy_killed", Callable(self, "_on_enemy_killed"))
-
-		get_parent().add_child(enemy_node)
-		_active_enemies.append(enemy_node)
+		var spec := {
+			"type": etype,
+			"pos": Vector2(world_x, world_y),
+			"min_x": min_patrol_x,
+			"max_x": max_patrol_x,
+			"tile_lookup": tile_lookup
+		}
+		_initial_enemy_specs.append(spec)
+		_instantiate_enemy_from_spec(enemy_script, spec)
 
 	print("[EntitySpawner] Spawned %d platform-bounded enemies (Difficulty: %s)" % [_active_enemies.size(), diff_str])
 
@@ -178,7 +211,7 @@ func _spawn_platforms(ld: Dictionary) -> void:
 
 	for raw in moving:
 		var pd: Dictionary = raw as Dictionary
-		var node := Node2D.new()
+		var node := AnimatableBody2D.new()
 		node.set_script(plat_script)
 		node.global_position = Vector2(
 			int(pd.get("x", 0)) * TILE_SIZE + TILE_SIZE / 2.0,

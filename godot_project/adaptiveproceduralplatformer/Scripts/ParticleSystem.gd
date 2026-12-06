@@ -1,13 +1,14 @@
 # ============================================================
-# ParticleSystem.gd  —  Professional Particle Effects System
+# ParticleSystem.gd  —  Cached, Pooled Particle Effects System
 # ============================================================
-# Creates polished particle effects for gameplay feedback
-# Dust, landing, coins, checkpoints, hazards, etc.
+# Generates and caches tiny pixel textures once at startup and
+# pools CPUParticles2D nodes for dust, jumps, landings, coins,
+# checkpoints, hazards, and deaths.
+# ============================================================
 
 extends Node2D
 class_name ParticleSystem
 
-# Particle types
 enum ParticleType {
 	DUST,
 	LANDING,
@@ -19,368 +20,228 @@ enum ParticleType {
 	POWERUP
 }
 
-# Art director reference
 var _art_director: ArtDirector = null
-
-# Particle pools for performance
 var _particle_pools: Dictionary = {}
-
-# Configuration
-const MAX_PARTICLES: int = 100
-const PARTICLE_LIFETIME: float = 1.0
+var _tex_cache: Dictionary = {}
+var _quality: int = 2  # 0=Low, 1=Medium, 2=High
 
 func _ready() -> void:
-	# Get art director
 	_art_director = get_node_or_null("/root/ArtDirector")
 	if not _art_director:
 		_art_director = ArtDirector.new()
-		get_tree().root.add_child(_art_director)
 		_art_director.name = "ArtDirector"
-	
-	# Initialize particle pools
+		get_tree().root.call_deferred("add_child", _art_director)
+
+	_build_cached_textures()
 	_initialize_pools()
+
+func set_quality(q: int) -> void:
+	_quality = clampi(q, 0, 2)
+
+func _build_cached_textures() -> void:
+	_tex_cache["dust"] = _create_circle_texture(8, 3.0)
+	_tex_cache["coin"] = _create_circle_texture(8, 3.5)
+	_tex_cache["star"] = _create_diamond_texture(8)
+	_tex_cache["spark"] = _create_square_texture(4)
+	_tex_cache["explosion"] = _create_circle_texture(10, 4.5)
 
 func _initialize_pools() -> void:
 	for particle_type in ParticleType.values():
 		_particle_pools[particle_type] = []
 
-# Spawn particles at position
-func spawn_particles(type: ParticleType, position: Vector2, count: int = 10) -> void:
-	for i in range(count):
+func spawn_dust(pos: Vector2) -> void:
+	spawn_particles(ParticleType.DUST, pos, 1)
+
+func spawn_landing(pos: Vector2) -> void:
+	spawn_particles(ParticleType.LANDING, pos, 1)
+
+func spawn_jump(pos: Vector2) -> void:
+	spawn_particles(ParticleType.JUMP, pos, 1)
+
+func spawn_coin(pos: Vector2) -> void:
+	spawn_particles(ParticleType.COIN, pos, 1)
+
+func spawn_checkpoint(pos: Vector2) -> void:
+	spawn_particles(ParticleType.CHECKPOINT, pos, 1)
+
+func spawn_hazard(pos: Vector2) -> void:
+	spawn_particles(ParticleType.HAZARD, pos, 1)
+
+func spawn_death(pos: Vector2) -> void:
+	spawn_particles(ParticleType.DEATH, pos, 1)
+
+func spawn_powerup(pos: Vector2) -> void:
+	spawn_particles(ParticleType.POWERUP, pos, 1)
+
+func spawn_particles(type: ParticleType, pos: Vector2, count: int = 1) -> void:
+	if _quality <= 0:
+		return
+	var spawns: int = 1 if _quality == 1 else maxi(count, 1)
+	for _i in range(spawns):
 		var particle := _get_particle(type)
 		if particle:
-			_setup_particle(particle, type, position)
-			add_child(particle)
+			_apply_theme_color(particle, type)
+			_setup_particle(particle, type, pos)
+			if particle.get_parent() != self:
+				add_child(particle)
 
 func _get_particle(type: ParticleType) -> CPUParticles2D:
-	var pool = _particle_pools[type]
-	
-	# Try to reuse existing particle
+	var pool: Array = _particle_pools[type]
 	if pool.size() > 0:
-		var particle = pool.pop_back()
-		particle.emitting = true
-		return particle
-	
-	# Create new particle
+		var particle: CPUParticles2D = pool.pop_back()
+		if is_instance_valid(particle):
+			return particle
+
 	var particle := CPUParticles2D.new()
 	_configure_particle(particle, type)
 	return particle
 
-func _configure_particle(particle: CPUParticles2D, type: ParticleType) -> void:
+func _apply_theme_color(particle: CPUParticles2D, type: ParticleType) -> void:
+	if not _art_director:
+		return
 	match type:
 		ParticleType.DUST:
-			_configure_dust_particle(particle)
+			var c := _art_director.get_color("primary")
+			c.a = 0.65
+			particle.color = c
 		ParticleType.LANDING:
-			_configure_landing_particle(particle)
+			var c := _art_director.get_color("secondary")
+			c.a = 0.8
+			particle.color = c
 		ParticleType.JUMP:
-			_configure_jump_particle(particle)
+			var c := _art_director.get_color("primary")
+			c.a = 0.55
+			particle.color = c
 		ParticleType.COIN:
-			_configure_coin_particle(particle)
-		ParticleType.CHECKPOINT:
-			_configure_checkpoint_particle(particle)
-		ParticleType.HAZARD:
-			_configure_hazard_particle(particle)
-		ParticleType.DEATH:
-			_configure_death_particle(particle)
-		ParticleType.POWERUP:
-			_configure_powerup_particle(particle)
+			particle.color = _art_director.get_coin_color()
+		ParticleType.CHECKPOINT, ParticleType.POWERUP:
+			particle.color = _art_director.get_color("accent")
+		ParticleType.HAZARD, ParticleType.DEATH:
+			particle.color = _art_director.get_hazard_color()
 
-func _configure_dust_particle(particle: CPUParticles2D) -> void:
-	particle.amount = 15
-	particle.lifetime = 0.8
+func _configure_particle(particle: CPUParticles2D, type: ParticleType) -> void:
 	particle.emitting = false
-	
-	particle.texture = _create_dust_texture()
-	particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	particle.emission_sphere_radius = 8.0
-	
-	particle.direction = Vector2(0, -1)
-	particle.spread = 45.0
-	particle.initial_velocity_min = 20.0
-	particle.initial_velocity_max = 40.0
-	
-	particle.gravity = Vector2(0, 50)
-	particle.scale_amount_min = 0.5
-	particle.scale_amount_max = 1.5
-	
-	var dust_color := _art_director.get_color("primary")
-	dust_color.a = 0.6
-	particle.color = dust_color
-
-func _configure_landing_particle(particle: CPUParticles2D) -> void:
-	particle.amount = 20
-	particle.lifetime = 1.0
-	particle.emitting = false
-	
-	particle.texture = _create_dust_texture()
-	particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	particle.emission_sphere_radius = 10.0
-	
-	particle.direction = Vector2(0, -1)
-	particle.spread = 60.0
-	particle.initial_velocity_min = 30.0
-	particle.initial_velocity_max = 60.0
-	
-	particle.gravity = Vector2(0, 80)
-	particle.scale_amount_min = 0.8
-	particle.scale_amount_max = 2.0
-	
-	var dust_color := _art_director.get_color("primary")
-	dust_color.a = 0.8
-	particle.color = dust_color
-
-func _configure_jump_particle(particle: CPUParticles2D) -> void:
-	particle.amount = 12
-	particle.lifetime = 0.6
-	particle.emitting = false
-	
-	particle.texture = _create_dust_texture()
-	particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	particle.emission_sphere_radius = 6.0
-	
-	particle.direction = Vector2(0, -1)
-	particle.spread = 30.0
-	particle.initial_velocity_min = 25.0
-	particle.initial_velocity_max = 45.0
-	
-	particle.gravity = Vector2(0, 60)
-	particle.scale_amount_min = 0.6
-	particle.scale_amount_max = 1.2
-	
-	var dust_color := _art_director.get_color("primary")
-	dust_color.a = 0.5
-	particle.color = dust_color
-
-func _configure_coin_particle(particle: CPUParticles2D) -> void:
-	particle.amount = 25
-	particle.lifetime = 1.2
-	particle.emitting = false
-	
-	particle.texture = _create_coin_texture()
-	particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	particle.emission_sphere_radius = 10.0
-	
-	particle.direction = Vector2(0, -1)
-	particle.spread = 360.0
-	particle.initial_velocity_min = 50.0
-	particle.initial_velocity_max = 100.0
-	
-	particle.gravity = Vector2(0, 20)
-	particle.scale_amount_min = 0.3
-	particle.scale_amount_max = 1.0
-	
-	var coin_color := _art_director.get_coin_color()
-	coin_color.a = 1.0
-	particle.color = coin_color
-
-func _configure_checkpoint_particle(particle: CPUParticles2D) -> void:
-	particle.amount = 40
-	particle.lifetime = 2.0
-	particle.emitting = false
-	
-	particle.texture = _create_star_texture()
-	particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	particle.emission_sphere_radius = 15.0
-	
-	particle.direction = Vector2(0, -1)
-	particle.spread = 360.0
-	particle.initial_velocity_min = 30.0
-	particle.initial_velocity_max = 80.0
-	
-	particle.gravity = Vector2(0, -10)
-	particle.scale_amount_min = 0.5
-	particle.scale_amount_max = 1.5
-	
-	var primary_color := _art_director.get_color("primary")
-	primary_color.a = 1.0
-	particle.color = primary_color
-
-func _configure_hazard_particle(particle: CPUParticles2D) -> void:
-	particle.amount = 30
-	particle.lifetime = 0.8
-	particle.emitting = false
-	
-	particle.texture = _create_spark_texture()
-	particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	particle.emission_sphere_radius = 12.0
-	
-	particle.direction = Vector2(0, -1)
-	particle.spread = 360.0
-	particle.initial_velocity_min = 60.0
-	particle.initial_velocity_max = 120.0
-	
-	particle.gravity = Vector2(0, 100)
-	particle.scale_amount_min = 0.4
-	particle.scale_amount_max = 1.0
-	
-	var hazard_color := _art_director.get_hazard_color()
-	hazard_color.a = 1.0
-	particle.color = hazard_color
-
-func _configure_death_particle(particle: CPUParticles2D) -> void:
-	particle.amount = 50
-	particle.lifetime = 1.5
-	particle.emitting = false
-	
-	particle.texture = _create_explosion_texture()
-	particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	particle.emission_sphere_radius = 20.0
-	
-	particle.direction = Vector2(0, -1)
-	particle.spread = 360.0
-	particle.initial_velocity_min = 80.0
-	particle.initial_velocity_max = 150.0
-	
-	particle.gravity = Vector2(0, 50)
-	particle.scale_amount_min = 0.5
-	particle.scale_amount_max = 2.0
-	
-	var hazard_color := _art_director.get_hazard_color()
-	hazard_color.a = 1.0
-	particle.color = hazard_color
-
-func _configure_powerup_particle(particle: CPUParticles2D) -> void:
-	particle.amount = 35
-	particle.lifetime = 1.5
-	particle.emitting = false
-	
-	particle.texture = _create_star_texture()
-	particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
-	particle.emission_sphere_radius = 18.0
-	
-	particle.direction = Vector2(0, -1)
-	particle.spread = 360.0
-	particle.initial_velocity_min = 40.0
-	particle.initial_velocity_max = 90.0
-	
-	particle.gravity = Vector2(0, -20)
-	particle.scale_amount_min = 0.6
-	particle.scale_amount_max = 1.8
-	
-	var accent_color := _art_director.get_color("accent")
-	accent_color.a = 1.0
-	particle.color = accent_color
-
-func _setup_particle(particle: CPUParticles2D, type: ParticleType, position: Vector2) -> void:
-	particle.global_position = position
 	particle.one_shot = true
+	particle.explosiveness = 0.85
+	match type:
+		ParticleType.DUST:
+			particle.amount = 8
+			particle.lifetime = 0.45
+			particle.texture = _tex_cache["dust"]
+			particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+			particle.emission_sphere_radius = 6.0
+			particle.direction = Vector2(0, -1)
+			particle.spread = 50.0
+			particle.initial_velocity_min = 18.0
+			particle.initial_velocity_max = 38.0
+			particle.gravity = Vector2(0, 60)
+		ParticleType.LANDING:
+			particle.amount = 10
+			particle.lifetime = 0.42
+			particle.texture = _tex_cache["dust"]
+			particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+			particle.emission_rect_extents = Vector2(8, 2)
+			particle.direction = Vector2(0, -1)
+			particle.spread = 75.0
+			particle.initial_velocity_min = 24.0
+			particle.initial_velocity_max = 52.0
+			particle.gravity = Vector2(0, 90)
+		ParticleType.JUMP:
+			particle.amount = 8
+			particle.lifetime = 0.35
+			particle.texture = _tex_cache["dust"]
+			particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+			particle.emission_sphere_radius = 5.0
+			particle.direction = Vector2(0, 1)
+			particle.spread = 40.0
+			particle.initial_velocity_min = 20.0
+			particle.initial_velocity_max = 42.0
+			particle.gravity = Vector2(0, 40)
+		ParticleType.COIN:
+			particle.amount = 12
+			particle.lifetime = 0.55
+			particle.texture = _tex_cache["star"]
+			particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+			particle.emission_sphere_radius = 8.0
+			particle.direction = Vector2(0, -1)
+			particle.spread = 180.0
+			particle.initial_velocity_min = 40.0
+			particle.initial_velocity_max = 85.0
+			particle.gravity = Vector2(0, 40)
+		ParticleType.CHECKPOINT, ParticleType.POWERUP:
+			particle.amount = 16
+			particle.lifetime = 0.75
+			particle.texture = _tex_cache["star"]
+			particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+			particle.emission_sphere_radius = 12.0
+			particle.direction = Vector2(0, -1)
+			particle.spread = 180.0
+			particle.initial_velocity_min = 35.0
+			particle.initial_velocity_max = 90.0
+			particle.gravity = Vector2(0, -15)
+		ParticleType.HAZARD:
+			particle.amount = 14
+			particle.lifetime = 0.5
+			particle.texture = _tex_cache["spark"]
+			particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+			particle.emission_sphere_radius = 10.0
+			particle.direction = Vector2(0, -1)
+			particle.spread = 180.0
+			particle.initial_velocity_min = 50.0
+			particle.initial_velocity_max = 105.0
+			particle.gravity = Vector2(0, 120)
+		ParticleType.DEATH:
+			particle.amount = 20
+			particle.lifetime = 0.7
+			particle.texture = _tex_cache["explosion"]
+			particle.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+			particle.emission_sphere_radius = 14.0
+			particle.direction = Vector2(0, -1)
+			particle.spread = 180.0
+			particle.initial_velocity_min = 65.0
+			particle.initial_velocity_max = 135.0
+			particle.gravity = Vector2(0, 90)
+
+func _setup_particle(particle: CPUParticles2D, type: ParticleType, pos: Vector2) -> void:
+	particle.global_position = pos
+	particle.one_shot = true
+	particle.restart()
 	particle.emitting = true
-	
-	# Auto-return to pool after lifetime
-	await get_tree().create_timer(particle.lifetime + 0.1).timeout
-	if particle.get_parent() == self:
-		remove_child(particle)
-		_particle_pools[type].append(particle)
 
-# Texture generation functions
-func _create_dust_texture() -> Texture2D:
-	var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	image.fill(Color.TRANSPARENT)
-	
-	var center := Vector2(8, 8)
-	for y in range(16):
-		for x in range(16):
-			var dist := center.distance_to(Vector2(x, y))
-			if dist < 6:
-				var alpha := 1.0 - (dist / 6.0)
-				image.set_pixel(x, y, Color(1, 1, 1, alpha))
-	
-	return ImageTexture.create_from_image(image)
+	var tree := get_tree()
+	if tree == null:
+		return
+	var timer := tree.create_timer(particle.lifetime + 0.1)
+	timer.timeout.connect(func() -> void:
+		if is_instance_valid(self) and is_instance_valid(particle):
+			if particle.get_parent() == self:
+				remove_child(particle)
+			_particle_pools[type].append(particle)
+	, CONNECT_ONE_SHOT)
 
-func _create_coin_texture() -> Texture2D:
-	var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	image.fill(Color.TRANSPARENT)
-	
-	var center := Vector2(8, 8)
-	for y in range(16):
-		for x in range(16):
-			var dist := center.distance_to(Vector2(x, y))
-			if dist < 7:
-				var alpha := 1.0 - (dist / 7.0)
-				image.set_pixel(x, y, Color(1, 1, 1, alpha))
-	
-	return ImageTexture.create_from_image(image)
+func _create_circle_texture(sz: int, radius: float) -> Texture2D:
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	var center := Vector2(sz / 2.0, sz / 2.0)
+	for y in range(sz):
+		for x in range(sz):
+			var d := center.distance_to(Vector2(x + 0.5, y + 0.5))
+			if d < radius:
+				img.set_pixel(x, y, Color(1, 1, 1, 1.0 - d / radius))
+	return ImageTexture.create_from_image(img)
 
-func _create_star_texture() -> Texture2D:
-	var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	image.fill(Color.TRANSPARENT)
-	
-	var center := Vector2(8, 8)
-	var points: PackedVector2Array = []
-	for i in range(5):
-		var angle := deg_to_rad(i * 72 - 90)
-		var outer_radius := 7.0
-		var inner_radius := 3.0
-		points.append(center + Vector2(cos(angle), sin(angle)) * outer_radius)
-		angle += deg_to_rad(36)
-		points.append(center + Vector2(cos(angle), sin(angle)) * inner_radius)
-	
-	# Draw star
-	for i in range(points.size()):
-		var next_i := (i + 1) % points.size()
-		_draw_line_on_image(image, points[i], points[next_i], Color(1, 1, 1, 1))
-	
-	return ImageTexture.create_from_image(image)
+func _create_diamond_texture(sz: int) -> Texture2D:
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	var c := sz / 2.0
+	for y in range(sz):
+		for x in range(sz):
+			var d := absf(x + 0.5 - c) + absf(y + 0.5 - c)
+			if d <= c:
+				img.set_pixel(x, y, Color(1, 1, 1, 1.0 - d / c))
+	return ImageTexture.create_from_image(img)
 
-func _create_spark_texture() -> Texture2D:
-	var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	image.fill(Color.TRANSPARENT)
-	
-	var center := Vector2(8, 8)
-	for y in range(16):
-		for x in range(16):
-			var dist := center.distance_to(Vector2(x, y))
-			if dist < 5:
-				var alpha := 1.0 - (dist / 5.0)
-				image.set_pixel(x, y, Color(1, 1, 1, alpha))
-	
-	return ImageTexture.create_from_image(image)
-
-func _create_explosion_texture() -> Texture2D:
-	var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	image.fill(Color.TRANSPARENT)
-	
-	var center := Vector2(8, 8)
-	for y in range(16):
-		for x in range(16):
-			var dist := center.distance_to(Vector2(x, y))
-			if dist < 8:
-				var alpha := 1.0 - (dist / 8.0)
-				image.set_pixel(x, y, Color(1, 1, 1, alpha))
-	
-	return ImageTexture.create_from_image(image)
-
-func _draw_line_on_image(image: Image, start: Vector2, end: Vector2, color: Color) -> void:
-	var steps: int = max(abs(end.x - start.x), abs(end.y - start.y)) + 1
-	for i in range(steps):
-		var t: float = float(i) / float(steps)
-		var point: Vector2 = start.lerp(end, t)
-		var px: int = int(point.x)
-		var py: int = int(point.y)
-		if px >= 0 and px < 16 and py >= 0 and py < 16:
-			image.set_pixel(px, py, color)
-
-# Public convenience methods
-func spawn_dust(position: Vector2) -> void:
-	spawn_particles(ParticleType.DUST, position, 8)
-
-func spawn_landing(_position: Vector2) -> void:
-	pass
-
-func spawn_jump(_position: Vector2) -> void:
-	pass
-
-func spawn_coin(position: Vector2) -> void:
-	spawn_particles(ParticleType.COIN, position, 20)
-
-func spawn_checkpoint(position: Vector2) -> void:
-	spawn_particles(ParticleType.CHECKPOINT, position, 30)
-
-func spawn_hazard(position: Vector2) -> void:
-	spawn_particles(ParticleType.HAZARD, position, 25)
-
-func spawn_death(position: Vector2) -> void:
-	spawn_particles(ParticleType.DEATH, position, 40)
-
-func spawn_powerup(position: Vector2) -> void:
-	spawn_particles(ParticleType.POWERUP, position, 30)
+func _create_square_texture(sz: int) -> Texture2D:
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	return ImageTexture.create_from_image(img)

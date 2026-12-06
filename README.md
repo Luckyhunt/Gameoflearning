@@ -24,8 +24,9 @@ A production-grade, high-performance 2D platformer engine featuring adaptive pro
 
 ## Documentation
 
-Detailed documentation is available in the [`docs/`](./docs) directory:
+Detailed documentation is available in [`WORKFLOW.md`](./WORKFLOW.md) and the [`docs/`](./docs) directory:
 
+- [**Project Workflow & Architecture** (`WORKFLOW.md`)](./WORKFLOW.md): Authoritative overview of C++/Godot architecture, scale, physics, biome progression, UI/audio systems, and validation commands.
 - [**Build Guide** (`docs/BUILD.md`)](./docs/BUILD.md): Instructions for building C++ targets via CMake, Visual Studio 2022, `build.bat`, and running CTest automated test suites.
 - [**Standalone Application** (`docs/STANDALONE.md`)](./docs/STANDALONE.md): C++ standalone controls, Win32 rendering architecture, and real-time dashboard analytics.
 - [**Asset Mapping Guide** (`docs/ASSET_MAPPING.md`)](./docs/ASSET_MAPPING.md): Categorization and mapping of all Brackeys platformer assets across Standalone C++ and Godot 4.

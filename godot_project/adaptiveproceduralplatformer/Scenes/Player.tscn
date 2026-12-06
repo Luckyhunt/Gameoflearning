@@ -10,12 +10,18 @@
 [ext_resource type="Texture2D" path="res://Assets/sprites/knight.png" id="8_sprite"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_1"]
-size = Vector2(16, 32)
+size = Vector2(18, 28)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_interact"]
+size = Vector2(20, 28)
 
 [node name="Player" type="CharacterBody2D"]
 script = ExtResource("1_player")
 
 [node name="Sprite2D" type="Sprite2D" parent="."]
+texture_filter = 1
+position = Vector2(0, -3.5)
+scale = Vector2(1.5, 1.5)
 texture = ExtResource("8_sprite")
 hframes = 8
 vframes = 8
@@ -29,7 +35,7 @@ debug_color = Color(0, 0, 0, 0)
 script = ExtResource("7_camera")
 zoom_level = 2.0
 follow_speed = 8.0
-look_ahead_amount = 100.0
+look_ahead_amount = 48.0
 enable_smoothing = true
 
 [node name="PlayerMovement" type="Node" parent="."]
@@ -42,7 +48,7 @@ script = ExtResource("3_health")
 script = ExtResource("4_interaction")
 
 [node name="PlayerInteractionCollision" type="CollisionShape2D" parent="PlayerInteraction"]
-shape = SubResource("RectangleShape2D_1")
+shape = SubResource("RectangleShape2D_interact")
 debug_color = Color(0, 0, 0, 0)
 
 [node name="PlayerAnalytics" type="Node" parent="."]

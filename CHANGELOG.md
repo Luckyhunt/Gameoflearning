@@ -2,6 +2,35 @@
 
 All notable changes to the Adaptive Procedural Level Generation project will be documented in this file.
 
+## [1.1.1] - 2026-12-06
+
+### Critical Gameplay Bug Fixes
+- **Full Solid Platform Collision**: Removed all `one_way` collision flags in `LevelRenderer.gd` (`TileType.PLATFORM = 2` and `14`) and `MovingPlatform.gd` (`one_way_collision = false`), ensuring solid blocking from underside, sides, and top while keeping `32×18` visual-matched collision geometry.
+- **Complete Enemy Respawn on Level Restart**: Added `_initial_enemy_specs` snapshotting and `respawn_original_enemies()` in `EntitySpawner.gd`, wired into `LevelController.restart_level()` and `Main._restart_level()`, and removed duplicate `KEY_R` handling in `PlayerRefactored.gd`. Individual life loss (`lives > 0`) preserves defeated enemies, while Game Over / full restart restores 100% of original enemies.
+- **Validation**: Extended `Tests/validate_godot.gd` with live physics collision tests (underside, top, side) and 3-life exhaustion -> full enemy respawn verification.
+
+## [1.1.0] - 2026-12-06
+
+### Godot 4.7 AAA Visual, UI, Audio & Gameplay Upgrade
+- **Player, Enemy & Camera Scale Alignment**:
+  - Rescaled Knight (`1.5×`) with exact `18×28` hitbox and Slime (`1.35×`) with `20×18` hitbox so feet rest flush on `32×32` platforms with zero floating or clipping.
+  - Updated `CameraController.gd` to crisp `2.0×` integer pixel-art zoom, velocity look-ahead, configurable sensitivity, and damped screen shake.
+- **Themed Tilemaps & 5-Level / Post-50 Biome Progression**:
+  - Rebuilt `LevelRenderer.gd` with a unified 2× nearest-neighbor `32×32` atlas (`world_tileset.png` + `platforms.png`) supporting **GREEN**, **ICE**, and **LAVA** biomes, seamless 3-slice one-way platforms, ground/wall variations, and a non-colliding `DecorPropLayer` for environmental props.
+  - Added performance-based biome switching every 5 levels cleared (`ArtDirector.configure_for_level`) and mixed-biome combinations (`GREEN + LAVA`, `GREEN + ICE`, `ICE + LAVA`, `GREEN + ICE + LAVA`) after Level 50 completion.
+- **Physics & Game Feel**:
+  - Improved `PlayerMovement.gd` with acceleration/deceleration curves, variable jump height, accurate foot-tile sampling (`+18px`), level-bound fall death, hazard damage, and knockback.
+  - Upgraded `MovingPlatform.gd` to `AnimatableBody2D` (`sync_to_physics = true`) with proper one-way collision.
+- **UI/UX, Settings & Audio**:
+  - Added `SettingsManager.gd` autoload (`user://settings.json` + `user://progress.json`) and reusable 3-tab `SettingsPanel.gd` (`Audio`, `Graphics`, `Controls` keybind remapping).
+  - Upgraded `AudioManager.gd` with dedicated `Master`, `Music`, `SFX`, and `UI` audio buses and overlap throttling.
+  - Overhauled `MainMenu.gd`, `GameManager.gd` (responsive centered pause menu + biome-aware level clear banner), and `HUD.gd` (biome indicator, toast notifications, fixed Game Over stats, no stamina/currency clutter).
+- **Minimap & Optimization**:
+  - Upgraded `Minimap.gd` to bake static terrain into a cached `ImageTexture`, add zoom (`1.0×–2.5×`), toggle (`M`), and expanded tactical map (`Tab`).
+  - Replaced 1280×720 per-pixel GDScript sky loops in `BackgroundParallax.gd` and `MainMenu.gd` with cached `320×180` nearest-neighbor pixel-art textures.
+- **Documentation & Tests**:
+  - Created root `WORKFLOW.md` and added `Tests/validate_godot.gd` headless integration test suite.
+
 ## [1.0.0] - 2026-08-18
 
 ### Initial Release

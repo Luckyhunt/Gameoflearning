@@ -130,7 +130,7 @@ static func valid_platform(x: int, y: int, length: int, platforms: Array, width:
 # ──────────────────────────────────────────────────────────────
 # Generate complete connected, heavily-populated level
 # ──────────────────────────────────────────────────────────────
-static func generate_level(level_num: int = 1, seed_val: int = 0) -> Dictionary:
+static func generate_level(level_num: int = 1, seed_val: int = 0, difficulty_str: String = "MODERATE") -> Dictionary:
 	var width: int = 38
 	var height: int = 21
 	
@@ -139,6 +139,21 @@ static func generate_level(level_num: int = 1, seed_val: int = 0) -> Dictionary:
 		rng.seed = seed_val
 	else:
 		rng.seed = int(Time.get_ticks_msec()) + level_num * 10007
+
+	var min_gap: int = 2
+	var max_gap: int = 3
+	var min_plen: int = 3
+	var max_plen: int = 5
+	var hazard_patches: int = 0
+	match difficulty_str.to_upper():
+		"BEGINNER":
+			min_gap = 1; max_gap = 2; min_plen = 4; max_plen = 5; hazard_patches = 0
+		"MODERATE":
+			min_gap = 2; max_gap = 3; min_plen = 3; max_plen = 5; hazard_patches = 1 if level_num >= 4 else 0
+		"ADVANCED":
+			min_gap = 2; max_gap = 3; min_plen = 2; max_plen = 4; hazard_patches = 2 if level_num >= 3 else 1
+		"EXPERT":
+			min_gap = 2; max_gap = 4; min_plen = 2; max_plen = 3; hazard_patches = 3 if level_num >= 2 else 1
 
 	# 1. Initialize 2D tiles grid (21 rows x 38 cols) filled with 0 (air)
 	var tiles: Array = []
@@ -185,8 +200,8 @@ static func generate_level(level_num: int = 1, seed_val: int = 0) -> Dictionary:
 	while cursor_x < width - 7:
 		var progress: float = clampf(float(cursor_x) / total_span, 0.0, 1.0)
 		
-		var gap: int = rng.randi_range(2, 3)
-		var plat_len: int = rng.randi_range(3, 5)
+		var gap: int = rng.randi_range(min_gap, max_gap)
+		var plat_len: int = rng.randi_range(min_plen, max_plen)
 		
 		# Undulating wave profile across 4 segments
 		var target_y: int = 14
@@ -331,6 +346,16 @@ static func generate_level(level_num: int = 1, seed_val: int = 0) -> Dictionary:
 	var spawn_y: int = start_y - 1
 	var exit_x_tile: int = exit_x + 2
 	var exit_y_tile: int = exit_y - 1
+
+	# 8.5 Isolated bottom-floor hazard patches (never near spawn or critical platforms)
+	if hazard_patches > 0:
+		for _h in range(hazard_patches):
+			var hx: int = rng.randi_range(9, width - 8)
+			if abs(hx - (start_x + 2)) <= 5 or abs(hx - (exit_x + 2)) <= 4:
+				continue
+			for dx in range(2):
+				if hx + dx < width - 2:
+					tiles[height - 2][hx + dx] = 3 # Hazard spike/magma pit on bottom floor
 
 	# 9. Collectible Coins on Multi-Tier Ledges
 	var coins: Array = []

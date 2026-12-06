@@ -69,7 +69,8 @@ func _setup_visuals() -> void:
 	_sprite.vframes = 3
 	_sprite.frame = 0
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.position = Vector2(0, -12)
+	_sprite.scale = Vector2(1.35, 1.35)
+	_sprite.position = Vector2(0, -16.2)
 	add_child(_sprite)
 
 func _setup_collision() -> void:
@@ -83,9 +84,9 @@ func _setup_collision() -> void:
 	var cs := CollisionShape2D.new()
 	cs.name = "CollisionShape2D"
 	var box := RectangleShape2D.new()
-	box.size = Vector2(18, 14)
+	box.size = Vector2(20, 18)
 	cs.shape = box
-	cs.position = Vector2(0, -7)
+	cs.position = Vector2(0, -9)
 	cs.debug_color = Color(0, 0, 0, 0)
 	add_child(cs)
 
@@ -99,9 +100,9 @@ func _setup_collision() -> void:
 
 	var scs := CollisionShape2D.new()
 	var sbox := RectangleShape2D.new()
-	sbox.size = Vector2(16, 10)
+	sbox.size = Vector2(22, 12)
 	scs.shape = sbox
-	scs.position = Vector2(0, -5)
+	scs.position = Vector2(0, -7)
 	scs.debug_color = Color(0, 0, 0, 0)
 	side_area.add_child(scs)
 	add_child(side_area)
@@ -176,6 +177,9 @@ func _on_side_body_entered(body: Node2D) -> void:
 	if not _alive:
 		return
 	if body.is_in_group("player"):
+		# Ignore if player is descending onto enemy's top (stomp handled in PlayerMovement)
+		if "velocity" in body and float(body.get("velocity").y) > 20.0 and body.global_position.y < global_position.y - 6.0:
+			return
 		if not _overlapping_players.has(body):
 			_overlapping_players.append(body)
 

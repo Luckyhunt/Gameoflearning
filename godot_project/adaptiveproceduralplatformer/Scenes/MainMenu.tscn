@@ -1,54 +1,43 @@
-; Godot 4 Scene File
-; ============================================================
-; MainMenu.tscn — Professional Main Menu
-;
-; Professional Design:
-;   Clean, modern dark fantasy aesthetic
-;   Smooth animations
-;   Keyboard/controller navigation
-;   Consistent styling with HUD
-; ============================================================
+[gd_scene format=3 uid="uid://dluqerm5uft8m"]
 
-[gd_scene load_steps=4 format=3 uid="uid://aplg_main_menu"]
-
-[ext_resource type="Script" path="res://Scripts/MainMenu.gd" id="1_main_menu"]
-
-[sub_resource type="StyleBoxFlat" id="ButtonStyle"]
-bg_color = Color(0.12, 0.12, 0.14, 1)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
-border_color = Color(0.18, 0.22, 0.27, 0.8)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-content_margin_left = 24.0
-content_margin_right = 24.0
-content_margin_top = 12.0
-content_margin_bottom = 12.0
-
-[sub_resource type="StyleBoxFlat" id="ButtonHoverStyle"]
-bg_color = Color(0.36, 0.75, 0.92, 0.2)
-corner_radius_top_left = 8
-corner_radius_top_right = 8
-corner_radius_bottom_right = 8
-corner_radius_bottom_left = 8
-border_color = Color(0.36, 0.75, 0.92, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-content_margin_left = 24.0
-content_margin_right = 24.0
-content_margin_top = 12.0
-content_margin_bottom = 12.0
+[ext_resource type="Script" uid="uid://d17we08d5iafl" path="res://Scripts/MainMenu.gd" id="1_main_menu"]
 
 [sub_resource type="StyleBoxFlat" id="BackgroundStyle"]
 bg_color = Color(0.08, 0.08, 0.08, 0.95)
 
-[node name="MainMenu" type="Control"]
+[sub_resource type="StyleBoxFlat" id="ButtonStyle"]
+content_margin_left = 24.0
+content_margin_top = 12.0
+content_margin_right = 24.0
+content_margin_bottom = 12.0
+bg_color = Color(0.12, 0.12, 0.14, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.18, 0.22, 0.27, 0.8)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="ButtonHoverStyle"]
+content_margin_left = 24.0
+content_margin_top = 12.0
+content_margin_right = 24.0
+content_margin_bottom = 12.0
+bg_color = Color(0.36, 0.75, 0.92, 0.2)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.36, 0.75, 0.92, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="MainMenu" type="Control" unique_id=1796402379]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -57,7 +46,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_main_menu")
 
-[node name="Background" type="Panel" parent="."]
+[node name="Background" type="Panel" parent="." unique_id=1516414928]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -66,7 +55,7 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_styles/panel = SubResource("BackgroundStyle")
 
-[node name="TitleContainer" type="CenterContainer" parent="."]
+[node name="TitleContainer" type="CenterContainer" parent="." unique_id=1239191060]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -77,15 +66,17 @@ offset_left = -400.0
 offset_top = -280.0
 offset_right = 400.0
 offset_bottom = -160.0
+grow_horizontal = 2
+grow_vertical = 2
 
-[node name="TitleLabel" type="Label" parent="TitleContainer"]
+[node name="TitleLabel" type="Label" parent="TitleContainer" unique_id=81391999]
 layout_mode = 2
-text = "ADAPTIVE PLATFORMER"
-theme_override_font_sizes/font_size = 28
 theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 28
+text = "ADAPTIVE PLATFORMER"
 horizontal_alignment = 1
 
-[node name="CenterContainer" type="CenterContainer" parent="."]
+[node name="CenterContainer" type="CenterContainer" parent="." unique_id=1001725947]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -96,49 +87,51 @@ offset_left = 40.0
 offset_top = -130.0
 offset_right = 440.0
 offset_bottom = 270.0
+grow_horizontal = 2
+grow_vertical = 2
 
-[node name="VBoxContainer" type="VBoxContainer" parent="CenterContainer"]
+[node name="VBoxContainer" type="VBoxContainer" parent="CenterContainer" unique_id=248233831]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="BtnPlay" type="Button" parent="CenterContainer/VBoxContainer"]
-layout_mode = 2
+[node name="BtnPlay" type="Button" parent="CenterContainer/VBoxContainer" unique_id=589060629]
 custom_minimum_size = Vector2(360, 44)
+layout_mode = 2
+theme_override_styles/normal = SubResource("ButtonStyle")
+theme_override_styles/hover = SubResource("ButtonHoverStyle")
 text = "PLAY"
+
+[node name="BtnDifficulty" type="Button" parent="CenterContainer/VBoxContainer" unique_id=1734014832]
+custom_minimum_size = Vector2(360, 44)
+layout_mode = 2
 theme_override_styles/normal = SubResource("ButtonStyle")
 theme_override_styles/hover = SubResource("ButtonHoverStyle")
-
-[node name="BtnDifficulty" type="Button" parent="CenterContainer/VBoxContainer"]
-layout_mode = 2
-custom_minimum_size = Vector2(360, 44)
 text = "DIFFICULTY"
+
+[node name="BtnSettings" type="Button" parent="CenterContainer/VBoxContainer" unique_id=972573595]
+custom_minimum_size = Vector2(360, 44)
+layout_mode = 2
 theme_override_styles/normal = SubResource("ButtonStyle")
 theme_override_styles/hover = SubResource("ButtonHoverStyle")
-
-[node name="BtnSettings" type="Button" parent="CenterContainer/VBoxContainer"]
-layout_mode = 2
-custom_minimum_size = Vector2(360, 44)
 text = "SETTINGS"
+
+[node name="BtnStatistics" type="Button" parent="CenterContainer/VBoxContainer" unique_id=352573679]
+custom_minimum_size = Vector2(360, 44)
+layout_mode = 2
 theme_override_styles/normal = SubResource("ButtonStyle")
 theme_override_styles/hover = SubResource("ButtonHoverStyle")
-
-[node name="BtnStatistics" type="Button" parent="CenterContainer/VBoxContainer"]
-layout_mode = 2
-custom_minimum_size = Vector2(360, 44)
 text = "STATISTICS"
+
+[node name="BtnCredits" type="Button" parent="CenterContainer/VBoxContainer" unique_id=1166930680]
+custom_minimum_size = Vector2(360, 44)
+layout_mode = 2
 theme_override_styles/normal = SubResource("ButtonStyle")
 theme_override_styles/hover = SubResource("ButtonHoverStyle")
-
-[node name="BtnCredits" type="Button" parent="CenterContainer/VBoxContainer"]
-layout_mode = 2
-custom_minimum_size = Vector2(360, 44)
 text = "CREDITS"
-theme_override_styles/normal = SubResource("ButtonStyle")
-theme_override_styles/hover = SubResource("ButtonHoverStyle")
 
-[node name="BtnQuit" type="Button" parent="CenterContainer/VBoxContainer"]
-layout_mode = 2
+[node name="BtnQuit" type="Button" parent="CenterContainer/VBoxContainer" unique_id=1896140268]
 custom_minimum_size = Vector2(360, 44)
-text = "QUIT"
+layout_mode = 2
 theme_override_styles/normal = SubResource("ButtonStyle")
 theme_override_styles/hover = SubResource("ButtonHoverStyle")
+text = "QUIT"

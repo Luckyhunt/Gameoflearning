@@ -19,6 +19,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 AudioManager="*res://Scripts/AudioManager.gd"
+SettingsManager="*res://Scripts/SettingsManager.gd"
 
 [debug]
 

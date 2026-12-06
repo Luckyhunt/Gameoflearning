@@ -16,6 +16,7 @@ signal player_died(death_type: String)
 signal level_complete(stats: Dictionary)
 signal checkpoint_reached
 signal level_ready(level_num: int, width: int, height: int)
+signal biome_changed(label: String, is_mixed: bool, changed: bool)
 
 const TILE_SIZE: int = 32
 
@@ -30,6 +31,8 @@ var _spawner: Node = null    # EntitySpawner
 var _game_mgr: Node = null   # GameManager reference for pause/game-over gating
 var _visual_manager: Node = null  # VisualManager for theme and particles
 var _level_complete_triggered: bool = false
+var _perf_history: Array[float] = []
+var _last_block_perf: float = 0.55
 
 # ─────────────────────────────────────────────────────────────────
 func setup(p_bridge: EngineBridge, p_layer: TileMapLayer, p_game_mgr: Node) -> void:
@@ -58,25 +61,54 @@ func setup(p_bridge: EngineBridge, p_layer: TileMapLayer, p_game_mgr: Node) -> v
 	# Connect visual manager signals
 	_visual_manager.connect("visual_ready", _on_visual_ready)
 
+func record_level_performance(stats: Dictionary) -> void:
+	# Compute normalized performance score [0.0..1.0] for 5-level biome selection
+	var deaths: int = int(stats.get("deaths", 0))
+	var time_sec: float = float(stats.get("time_sec", 30.0))
+	var jump_acc: float = clampf(float(stats.get("jump_accuracy", 0.7)), 0.0, 1.0)
+	var time_score: float = clampf(1.0 - (time_sec - 12.0) / 75.0, 0.1, 1.0)
+	var death_penalty: float = clampf(float(deaths) * 0.22, 0.0, 0.75)
+	var local_perf: float = clampf(0.45 * time_score + 0.35 * jump_acc + 0.20 * (1.0 - death_penalty), 0.0, 1.0)
+	if bridge and is_instance_valid(bridge) and bridge.has_method("get_skill_score"):
+		local_perf = lerpf(local_perf, float(bridge.get_skill_score()), 0.45)
+	_perf_history.append(local_perf)
+	if _perf_history.size() > 5:
+		_perf_history.remove_at(0)
+	var total: float = 0.0
+	for p in _perf_history:
+		total += p
+	_last_block_perf = total / float(maxi(_perf_history.size(), 1))
+
 # ─────────────────────────────────────────────────────────────────
 func generate_level(level_num: int) -> bool:
 	_level_complete_triggered = false
 	(_spawner as Node).call("clear_all")
 
-	var ld: Dictionary = PygamePlatformGenerator.generate_level(level_num)
+	var diff_str := "MODERATE"
+	if _game_mgr and "current_difficulty" in _game_mgr and str(_game_mgr.get("current_difficulty")) != "":
+		diff_str = str(_game_mgr.get("current_difficulty")).to_upper()
+
+	var ld: Dictionary = PygamePlatformGenerator.generate_level(level_num, 0, diff_str)
 
 	if int(ld.get("width", 0)) <= 0:
 		push_error("[LevelController] Level generation returned empty level!")
 		return false
 
+	# Select biome theme (changes every 5 levels cleared based on performance; mixed after level 50)
+	var biome_info: Dictionary = {"biomes": [0], "is_mixed": false, "label": "GREEN", "changed": false}
+	if _visual_manager and _visual_manager.has_method("select_theme_for_level"):
+		var perf_for_biome: float = _last_block_perf
+		if _perf_history.is_empty() and bridge and is_instance_valid(bridge) and bridge.has_method("get_skill_score"):
+			perf_for_biome = float(bridge.get_skill_score())
+		biome_info = _visual_manager.call("select_theme_for_level", level_num, perf_for_biome) as Dictionary
+	if _renderer and _renderer.has_method("set_biome_config"):
+		_renderer.call("set_biome_config", biome_info.get("biomes", [0]), bool(biome_info.get("is_mixed", false)))
+
 	current_level_data = ld
 	(_renderer as Node).call("render", ld)
 	(_spawner as Node).call("spawn_all", ld)
 
-	# Select theme based on level and difficulty
-	if _visual_manager:
-		var difficulty: int = bridge.get_difficulty_level() if (bridge and is_instance_valid(bridge)) else 1
-		_visual_manager.call("select_theme_for_level", level_num, difficulty)
+	emit_signal("biome_changed", str(biome_info.get("label", "GREEN")), bool(biome_info.get("is_mixed", false)), bool(biome_info.get("changed", false)))
 
 	var spawn_pos: Vector2 = _renderer.get("spawn_world_pos") as Vector2
 	_spawn_or_reposition_player(spawn_pos)
@@ -104,14 +136,22 @@ func _on_all_enemies_defeated() -> void:
 	if player_node and is_instance_valid(player_node):
 		player_node.call("on_all_enemies_cleared")
 
-func restart_level(_lives: int = 3) -> void:
+func restart_level(lives: int = 3) -> void:
 	_level_complete_triggered = false
+	if _spawner:
+		if _spawner.has_method("respawn_original_enemies"):
+			_spawner.call("respawn_original_enemies")
+		if _spawner.has_method("respawn_platforms") and not current_level_data.is_empty():
+			_spawner.call("respawn_platforms", current_level_data)
 	if player_node == null:
 		return
 	var spawn_pos: Vector2 = _renderer.get("spawn_world_pos") as Vector2
-	player_node.call("reset_level_stats")
+	player_node.call("reset_level_stats", lives)
 	player_node.set("global_position", spawn_pos)
 	player_node.set("velocity", Vector2.ZERO)
+	var cam := player_node.get_node_or_null("Camera2D")
+	if cam and cam.has_method("reset_camera_to_target"):
+		cam.call("reset_camera_to_target")
 
 # ─────────────────────────────────────────────────────────────────
 func process_frame() -> void:
@@ -214,6 +254,7 @@ func _on_player_died(death_type: String) -> void:
 	emit_signal("player_died", death_type)
 
 func _on_level_complete(stats: Dictionary) -> void:
+	record_level_performance(stats)
 	emit_signal("level_complete", stats)
 
 func _on_visual_ready() -> void:
