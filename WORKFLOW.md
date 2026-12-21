@@ -109,8 +109,8 @@ Adaptive Procedural Level Generation/
   - Base viewport: `1280 × 720`, stretch mode `canvas_items`, aspect `expand` / `keep`.
   - Default texture filter: `Nearest` (`default_texture_filter = 0`), `snap_2d_transforms_to_pixel = true`, `snap_2d_vertices_to_pixel = true`.
 - **Source Sprite Sheet Scales**:
-  - `world_tileset.png` (`256 × 256`, 16×16 tiles) and `platforms.png` (`64 × 64`, 16×16 tiles) are upscaled 2× nearest-neighbor by `LevelRenderer._build_unified_atlas_texture()` into a single `32 × 32` per-tile atlas covering `GREEN`, `ICE`, `LAVA`, hazards, special tiles, and environmental props.
-  - Platform tiles (`PLATFORM = 2` and `14`) use a `32 × 18` full-solid collision polygon matching their exact visual thickness (`one_way = false`); solid walls (`SOLID = 1`) use full `32 × 32` polygons. All platforms block the player from top, bottom, left, and right with zero pass-through.
+  - `world_tileset.png` (`256 × 256`, 16×16 tiles) is upscaled 2× nearest-neighbor by `LevelRenderer._build_unified_atlas_texture()` into a single full `32 × 32` per-tile atlas covering `GREEN` (`(0,0)` grass top, `(0,1)`/`(1,1)` dirt body), `ICE` (`(7,0)` snow-capped ice top, `(6,1)`/`(8,1)` frost slate body), and `LAVA` (`(4,0)` molten top, `(4,1)`/`(5,1)` volcanic rock body), plus hazards, special tiles, and environmental props.
+  - Both platform tiles (`PLATFORM = 2`, `14`) and solid walls/floors (`SOLID = 1`) use full `32 × 32` solid collision polygons (`(-16, -16)` to `(16, 16)`, `one_way = false`) with no half-height tiles or pass-through.
   - `knight.png` is `256 × 256` (8×8 frames of `32 × 32` px; opaque silhouette ~13×19 px) rendered at `1.5×` scale (~20×28.5 px) with an `18 × 28` collision box.
   - `slime_green.png` / `slime_purple.png` are `96 × 72` (4×3 frames of `24 × 24` px) rendered at `1.35×` scale with a `20 × 18` collision box.
 - **Camera**: `CameraController.gd` tracks the player at `2.0×` integer zoom with level-bound clamping (`Rect2(0, 0, level_width * 32, level_height * 32)`), velocity look-ahead, configurable sensitivity, and damped screen shake.

@@ -24,7 +24,7 @@ func _ensure_collision() -> void:
 	var cs := CollisionShape2D.new()
 	cs.name = "CollisionShape2D"
 	var rect := RectangleShape2D.new()
-	rect.size = Vector2(48, 16)
+	rect.size = Vector2(32, 32)
 	cs.shape = rect
 	cs.one_way_collision = false
 	add_child(cs)

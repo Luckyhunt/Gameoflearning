@@ -219,11 +219,13 @@ func _spawn_platforms(ld: Dictionary) -> void:
 		)
 		var spr := Sprite2D.new()
 		spr.name = "Sprite2D"
-		var ptex_path: String = "res://Assets/sprites/platforms.png"
-		if ResourceLoader.exists(ptex_path):
-			spr.texture = load(ptex_path) as Texture2D
+		var wtex_path: String = "res://Assets/sprites/world_tileset.png"
+		if ResourceLoader.exists(wtex_path):
+			spr.texture = load(wtex_path) as Texture2D
+			spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			spr.region_enabled = true
-			spr.region_rect = Rect2(16, 0, 32, 9)
+			spr.region_rect = Rect2(0, 0, 16, 16)
+			spr.scale = Vector2(2.0, 2.0)
 		node.add_child(spr)
 
 		get_parent().add_child(node)

@@ -142,7 +142,7 @@ func _run_tests() -> void:
 	var mp_cs := mp.get_node_or_null("CollisionShape2D") as CollisionShape2D
 	_assert(mp_cs != null and not mp_cs.one_way_collision, "MovingPlatform collision shape has one_way_collision = false")
 
-	# Live physics test: flat platform row at y=5 (world y=160..178), cols 3..7 (world x=96..256)
+	# Live physics test: flat full-32x32 platform row at y=5 (world y=160..192), cols 3..7 (world x=96..256)
 	var phys_layer := TileMapLayer.new()
 	phys_layer.tile_set = ts
 	host.add_child(phys_layer)
@@ -151,7 +151,7 @@ func _run_tests() -> void:
 	await physics_frame
 	await physics_frame
 
-	# 9a) Upward jump into underside of platform must collide & NOT pass through
+	# 9a) Upward jump into underside of full 32x32 platform (y=192) must collide & NOT pass through
 	var test_body := CharacterBody2D.new()
 	var test_cs := CollisionShape2D.new()
 	var test_rect := RectangleShape2D.new()
@@ -161,7 +161,7 @@ func _run_tests() -> void:
 	test_body.collision_layer = 1
 	test_body.collision_mask = 1
 	host.add_child(test_body)
-	test_body.global_position = Vector2(176, 196) # directly underneath y=178
+	test_body.global_position = Vector2(176, 212) # directly underneath y=192
 	var hit_ceiling := false
 	for _step in range(12):
 		test_body.velocity = Vector2(0, -420)
@@ -169,7 +169,17 @@ func _run_tests() -> void:
 		if test_body.is_on_ceiling():
 			hit_ceiling = true
 		await physics_frame
-	_assert(hit_ceiling and test_body.global_position.y >= 178.0, "Jumping upward into platform underside collides solidly without pass-through")
+	_assert(hit_ceiling and test_body.global_position.y >= 192.0, "Jumping upward into full 32x32 platform underside collides solidly at y>=192 without pass-through")
+
+	# 9b) Verify full 32x32 platform collision spans y=160..192 (check lower half at y=184)
+	var full_tile_ok := true
+	for b in range(3):
+		for col in [3, 4, 5, 6]:
+			var td_p := atlas_src.get_tile_data(Vector2i(col, b), 0)
+			var pts := td_p.get_collision_polygon_points(0, 0)
+			if pts.size() != 4 or not pts[2].is_equal_approx(Vector2(16, 16)):
+				full_tile_ok = false
+	_assert(full_tile_ok, "All platform tiles have full 32x32 collision polygons (-16,-16 to 16,16)")
 
 	# 9b) Falling onto top of platform must land on top (y <= 160)
 	test_body.global_position = Vector2(176, 120)

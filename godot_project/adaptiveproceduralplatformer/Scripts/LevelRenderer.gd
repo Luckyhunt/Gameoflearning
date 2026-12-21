@@ -1,9 +1,9 @@
 ## LevelRenderer.gd
 ## ─────────────────────────────────────────────────────────────────
 ## Owns the TileMapLayer and decorative prop TileMapLayer.
-## Builds a 2x nearest-neighbor pixel-art TileSet from Brackeys
-## world_tileset.png and platforms.png supporting GREEN, ICE, and LAVA
-## biomes, seamless 3-slice solid platforms, ground/wall variations,
+## Builds a 2x nearest-neighbor pixel-art TileSet exclusively from
+## Brackeys world_tileset.png supporting GREEN, ICE, and LAVA biomes
+## with full 32x32 solid platforms, ground/wall variations,
 ## environmental props, and mixed-biome rendering after Level 50.
 ## ─────────────────────────────────────────────────────────────────
 
@@ -284,13 +284,6 @@ func build_tileset() -> TileSet:
 		Vector2(16, 16),
 		Vector2(-16, 16),
 	])
-	# Matches the 18px visual height of 2x upscaled platforms.png
-	var plat_poly := PackedVector2Array([
-		Vector2(-16, -16),
-		Vector2(16, -16),
-		Vector2(16, 2),
-		Vector2(-16, 2),
-	])
 	var hazard_poly := PackedVector2Array([
 		Vector2(-14, -6),
 		Vector2(14, -6),
@@ -314,7 +307,7 @@ func build_tileset() -> TileSet:
 			var td := src.get_tile_data(c, 0)
 			if td:
 				td.add_collision_polygon(0)
-				td.set_collision_polygon_points(0, 0, plat_poly)
+				td.set_collision_polygon_points(0, 0, full_poly)
 				td.set_collision_polygon_one_way(0, 0, false)
 
 		var hc := Vector2i(COL_HAZARD, b)
@@ -352,16 +345,12 @@ func _build_unified_atlas_texture() -> ImageTexture:
 		if wt:
 			world_img = wt.get_image()
 
-	var plat_img: Image = null
-	if ResourceLoader.exists("res://Assets/sprites/platforms.png"):
-		var pt := load("res://Assets/sprites/platforms.png") as Texture2D
-		if pt:
-			plat_img = pt.get_image()
-
-	# Biome mappings in world_tileset.png (16x16 grid) and platforms.png (row 0..3)
+	# Observed 16x16 biome tile mappings in world_tileset.png:
+	# - GREEN: (0,0) grass top, (0,1) smooth dirt, (1,1) cobble dirt
+	# - ICE:   (7,0) snow-capped cyan ice top, (6,1) smooth frost slate, (8,1) cobble slate
+	# - LAVA:  (4,0) molten gold volcanic top, (4,1) volcanic rock, (5,1) volcanic cobble
 	var biome_specs: Array = [
 		{ # 0: GREEN
-			"plat_row": 0,
 			"top": Vector2i(0, 0), "body_a": Vector2i(0, 1), "body_b": Vector2i(1, 1),
 			"bush": Vector2i(1, 5), "alt": Vector2i(1, 6), "mush": Vector2i(7, 5),
 			"crate": Vector2i(7, 3), "sign": Vector2i(8, 3), "accent": Vector2i(9, 3),
@@ -369,15 +358,13 @@ func _build_unified_atlas_texture() -> ImageTexture:
 			"spike_base": Color(0.28, 0.42, 0.24)
 		},
 		{ # 1: ICE
-			"plat_row": 3,
-			"top": Vector2i(7, 0), "body_a": Vector2i(7, 1), "body_b": Vector2i(6, 1),
+			"top": Vector2i(7, 0), "body_a": Vector2i(6, 1), "body_b": Vector2i(8, 1),
 			"bush": Vector2i(6, 6), "alt": Vector2i(6, 2), "mush": Vector2i(7, 8),
-			"crate": Vector2i(8, 1), "sign": Vector2i(0, 8), "accent": Vector2i(8, 0),
+			"crate": Vector2i(8, 0), "sign": Vector2i(0, 8), "accent": Vector2i(6, 0),
 			"spike_col": Color(0.45, 0.88, 1.0), "spike_tip": Color(0.92, 0.99, 1.0),
 			"spike_base": Color(0.20, 0.48, 0.68)
 		},
 		{ # 2: LAVA
-			"plat_row": 2,
 			"top": Vector2i(4, 0), "body_a": Vector2i(4, 1), "body_b": Vector2i(5, 1),
 			"bush": Vector2i(5, 6), "alt": Vector2i(1, 11), "mush": Vector2i(7, 6),
 			"crate": Vector2i(4, 8), "sign": Vector2i(1, 7), "accent": Vector2i(5, 0),
@@ -389,7 +376,8 @@ func _build_unified_atlas_texture() -> ImageTexture:
 	for b in range(3):
 		var sp: Dictionary = biome_specs[b] as Dictionary
 		if world_img:
-			_blit_16_to_32(atlas, world_img, sp["top"] as Vector2i, Vector2i(COL_SOLID_TOP, b))
+			var top_cell: Vector2i = sp["top"] as Vector2i
+			_blit_16_to_32(atlas, world_img, top_cell, Vector2i(COL_SOLID_TOP, b))
 			_blit_16_to_32(atlas, world_img, sp["body_a"] as Vector2i, Vector2i(COL_SOLID_BODYA, b))
 			_blit_16_to_32(atlas, world_img, sp["body_b"] as Vector2i, Vector2i(COL_SOLID_BODYB, b))
 			_blit_16_to_32(atlas, world_img, sp["bush"] as Vector2i, Vector2i(COL_PROP_BUSH, b))
@@ -399,16 +387,8 @@ func _build_unified_atlas_texture() -> ImageTexture:
 			_blit_16_to_32(atlas, world_img, sp["sign"] as Vector2i, Vector2i(COL_PROP_SIGN, b))
 			_blit_16_to_32(atlas, world_img, sp["accent"] as Vector2i, Vector2i(COL_PROP_ACCENT, b))
 
-		if plat_img:
-			var py: int = int(sp["plat_row"]) * 16
-			# Single 1-tile platform: platforms.png x=0..15
-			_blit_rect_2x(atlas, plat_img, Rect2i(0, py, 16, 16), Vector2i(COL_PLAT_SINGLE, b))
-			# Left cap: left 8px (16..23) + middle 8px (24..31)
-			_blit_rect_2x(atlas, plat_img, Rect2i(16, py, 16, 16), Vector2i(COL_PLAT_LEFT, b))
-			# Middle: seamless center 16px (24..39)
-			_blit_rect_2x(atlas, plat_img, Rect2i(24, py, 16, 16), Vector2i(COL_PLAT_MID, b))
-			# Right cap: middle 8px (32..39) + right 8px (40..47)
-			_blit_rect_2x(atlas, plat_img, Rect2i(32, py, 16, 16), Vector2i(COL_PLAT_RIGHT, b))
+			# Full 32x32 seamless 3-slice platform tiles extracted directly from world_tileset.png
+			_blit_full_platform_slices(atlas, world_img, top_cell, b)
 
 		_draw_pixel_spikes(atlas, Vector2i(COL_HAZARD, b), sp["spike_col"], sp["spike_tip"], sp["spike_base"])
 
@@ -422,6 +402,35 @@ func _build_unified_atlas_texture() -> ImageTexture:
 
 func _blit_16_to_32(dst: Image, src: Image, src_cell: Vector2i, dst_cell: Vector2i) -> void:
 	_blit_rect_2x(dst, src, Rect2i(src_cell.x * 16, src_cell.y * 16, 16, 16), dst_cell)
+
+func _blit_full_platform_slices(dst: Image, src: Image, src_cell: Vector2i, biome_row: int) -> void:
+	# Extracts a full 16x16 block from world_tileset.png and builds 4 seamless 32x32
+	# full-height slices: SINGLE (borders on both sides), LEFT (border left, seamless right),
+	# MID (seamless both sides), RIGHT (seamless left, border right).
+	var bx: int = src_cell.x * 16
+	var by: int = src_cell.y * 16
+
+	# Single tile: full original 16x16
+	_blit_16_to_32(dst, src, src_cell, Vector2i(COL_PLAT_SINGLE, biome_row))
+
+	for sy in range(16):
+		for sx in range(16):
+			# Map inner columns [2..13] seamlessly across joins instead of repeating the dark 1px side outline
+			var src_left_x: int = sx if sx < 14 else (2 + ((sx - 2) % 12))
+			var src_mid_x: int = 2 + (sx % 12)
+			var src_right_x: int = sx if sx >= 2 else (2 + ((sx + 10) % 12))
+
+			_set_2x_pixel(dst, COL_PLAT_LEFT,  biome_row, sx, sy, src.get_pixel(bx + src_left_x,  by + sy))
+			_set_2x_pixel(dst, COL_PLAT_MID,   biome_row, sx, sy, src.get_pixel(bx + src_mid_x,   by + sy))
+			_set_2x_pixel(dst, COL_PLAT_RIGHT, biome_row, sx, sy, src.get_pixel(bx + src_right_x, by + sy))
+
+func _set_2x_pixel(dst: Image, dst_col: int, dst_row: int, sx: int, sy: int, c: Color) -> void:
+	var dx0: int = dst_col * TILE_SIZE + sx * 2
+	var dy0: int = dst_row * TILE_SIZE + sy * 2
+	dst.set_pixel(dx0,     dy0,     c)
+	dst.set_pixel(dx0 + 1, dy0,     c)
+	dst.set_pixel(dx0,     dy0 + 1, c)
+	dst.set_pixel(dx0 + 1, dy0 + 1, c)
 
 func _blit_rect_2x(dst: Image, src: Image, src_rect: Rect2i, dst_cell: Vector2i) -> void:
 	var dx0: int = dst_cell.x * TILE_SIZE

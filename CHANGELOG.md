@@ -2,6 +2,13 @@
 
 All notable changes to the Adaptive Procedural Level Generation project will be documented in this file.
 
+## [1.1.2] - 2026-12-06
+
+### Full-Size 32×32 World Tileset Integration
+- **Full-Height Platform & Wall Tiles**: Replaced half-height `platforms.png` tiles (`32×18`) with full `32×32` seamless 3-slice platform and wall blocks extracted directly from `world_tileset.png` (2× nearest-neighbor) across `GREEN`, `ICE`, and `LAVA` biomes.
+- **Fixed ICE Wall Interior Mapping**: Switched `ICE` wall interior tiles from snow-capped `(7,1)` to pure frost slate `(6,1)` and `(8,1)` so snow appears only on exposed top surfaces `(7,0)`.
+- **Uniform 32×32 Solid Colliders**: Updated all platform tile collision polygons and `MovingPlatform.gd` colliders to full `32×32` (`(-16,-16)` to `(16,16)`), verified in `Tests/validate_godot.gd`.
+
 ## [1.1.1] - 2026-12-06
 
 ### Critical Gameplay Bug Fixes
