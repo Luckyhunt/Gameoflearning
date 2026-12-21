@@ -37,6 +37,7 @@
 #include "PlatformerLevelEngine.h"
 #include "GameplayDecorator.h"
 #include "LevelGenerationPipeline.h"
+#include "DungeonAbstraction.h"
 
 /**
  * @brief GDExtension bridge exposing the C++ engine to Godot.
@@ -196,6 +197,17 @@ public:
      * @brief Get consolidated Performance Dashboard statistics as a Dictionary.
      */
     godot::Dictionary get_performance_dashboard_stats() const;
+
+    // ── Dungeon Abstraction (swayam branch port) ───────────
+    /**
+     * @brief Generate a connected room dungeon using the C++20 port of
+     *        Pygame-Platformer's dungeon_abstraction pipeline (Delaunay + MST
+     *        + BFS flush edge packing + 3-pass rasterizer).
+     * @param params Optional Dictionary overriding num_rooms, min_size, max_size,
+     *               min_main_width, min_main_height, radius, min_shared_edge,
+     *               slide_step, padding, door_width, seed.
+     */
+    godot::Dictionary generate_dungeon_layout(const godot::Dictionary& params = godot::Dictionary()) const;
 
 protected:
     // Required by GDCLASS macro — registers all method bindings

@@ -710,6 +710,97 @@ godot::Dictionary EngineBridge::get_performance_dashboard_stats() const
 }
 
 // ──────────────────────────────────────────────────────────────
+// Dungeon Abstraction (swayam branch port)
+// ──────────────────────────────────────────────────────────────
+
+godot::Dictionary EngineBridge::generate_dungeon_layout(const godot::Dictionary& params) const
+{
+    APLG::DungeonConfig cfg;
+    if (params.has("num_rooms"))       cfg.numRooms = static_cast<int>(params["num_rooms"]);
+    if (params.has("min_size"))        cfg.minSize = static_cast<int>(params["min_size"]);
+    if (params.has("max_size"))        cfg.maxSize = static_cast<int>(params["max_size"]);
+    if (params.has("min_main_width"))  cfg.minMainWidth = static_cast<int>(params["min_main_width"]);
+    if (params.has("min_main_height")) cfg.minMainHeight = static_cast<int>(params["min_main_height"]);
+    if (params.has("radius"))          cfg.radius = static_cast<double>(params["radius"]);
+    if (params.has("push_strength"))   cfg.pushStrength = static_cast<double>(params["push_strength"]);
+    if (params.has("min_shared_edge")) cfg.minSharedEdge = static_cast<double>(params["min_shared_edge"]);
+    if (params.has("slide_step"))      cfg.slideStep = static_cast<double>(params["slide_step"]);
+    if (params.has("padding"))         cfg.padding = static_cast<int>(params["padding"]);
+    if (params.has("door_width"))      cfg.doorWidth = static_cast<int>(params["door_width"]);
+    if (params.has("seed"))            cfg.seed = static_cast<uint32_t>(static_cast<int64_t>(params["seed"]));
+    else if (m_seed > 0)               cfg.seed = static_cast<uint32_t>(m_seed);
+
+    const APLG::DungeonResult res = APLG::DungeonAbstraction::generate(cfg);
+
+    godot::Dictionary dict;
+    dict["valid"]        = res.valid;
+    dict["reason"]       = godot::String(res.reason.c_str());
+    dict["seed"]         = static_cast<int64_t>(res.seedUsed);
+    dict["root_room_id"] = res.rootRoomId;
+    dict["min_x"]        = res.meta.minX;
+    dict["min_y"]        = res.meta.minY;
+    dict["width"]        = res.meta.width;
+    dict["height"]       = res.meta.height;
+    dict["spawn_x"]      = res.levelData.spawnPosition.x;
+    dict["spawn_y"]      = res.levelData.spawnPosition.y;
+    dict["exit_x"]       = res.levelData.exitPosition.x;
+    dict["exit_y"]       = res.levelData.exitPosition.y;
+
+    godot::Array rooms_arr;
+    for (const auto& rm : res.rooms) {
+        godot::Dictionary rd;
+        const APLG::Vec2 c = rm.center();
+        rd["id"]       = rm.id;
+        rd["x"]        = rm.x;
+        rd["y"]        = rm.y;
+        rd["width"]    = rm.width;
+        rd["height"]   = rm.height;
+        rd["center_x"] = c.x;
+        rd["center_y"] = c.y;
+        rooms_arr.append(rd);
+    }
+    dict["rooms"] = rooms_arr;
+
+    godot::Array edges_arr;
+    for (const auto& e : res.edges) {
+        godot::Dictionary ed;
+        ed["u"]               = e.u;
+        ed["v"]               = e.v;
+        ed["weight"]          = e.weight;
+        ed["has_shared_edge"] = e.hasSharedEdge;
+        if (e.hasSharedEdge) {
+            ed["shared_x1"] = e.sharedStart.x;
+            ed["shared_y1"] = e.sharedStart.y;
+            ed["shared_x2"] = e.sharedEnd.x;
+            ed["shared_y2"] = e.sharedEnd.y;
+        }
+        edges_arr.append(ed);
+    }
+    dict["edges"] = edges_arr;
+
+    godot::Array tiles_arr;
+    for (int y = 0; y < res.levelData.height; ++y) {
+        godot::Array row;
+        for (int x = 0; x < res.levelData.width; ++x) {
+            row.append(static_cast<int>(res.levelData.tiles[static_cast<size_t>(y)][static_cast<size_t>(x)]));
+        }
+        tiles_arr.append(row);
+    }
+    dict["tiles"] = tiles_arr;
+
+    dict["char_matrix"] = godot::String(APLG::DungeonAbstraction::matrixToString(res.charMatrix).c_str());
+
+    godot::Dictionary stats;
+    stats["room_count"] = static_cast<int>(res.rooms.size());
+    stats["edge_count"] = static_cast<int>(res.edges.size());
+    stats["seed"]       = static_cast<int64_t>(res.seedUsed);
+    stats["generator"]  = godot::String("DungeonAbstraction (C++20 swayam port)");
+    dict["stats"] = stats;
+
+    return dict;
+}
+
+// ──────────────────────────────────────────────────────────────
 // ClassDB Registration  (called once at extension load time)
 // ──────────────────────────────────────────────────────────────
 
@@ -834,4 +925,10 @@ void EngineBridge::_bind_methods()
     godot::ClassDB::bind_method(
         godot::D_METHOD("get_performance_dashboard_stats"),
         &EngineBridge::get_performance_dashboard_stats);
+
+    // ── Dungeon Abstraction (swayam branch port) ───────────
+    godot::ClassDB::bind_method(
+        godot::D_METHOD("generate_dungeon_layout", "params"),
+        &EngineBridge::generate_dungeon_layout,
+        DEFVAL(godot::Dictionary()));
 }

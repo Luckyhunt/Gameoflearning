@@ -272,6 +272,21 @@ func _run_tests() -> void:
 	await process_frame
 	_assert(int(spawner.call("get_active_enemy_count")) == orig_count, "Repeated restart consistently restored all %d enemies" % orig_count)
 
+	# 11. Verify C++20 DungeonAbstraction GDExtension + DungeonPreview.tscn
+	var dungeon_scene := (load("res://Scenes/DungeonPreview.tscn") as PackedScene).instantiate()
+	root.add_child(dungeon_scene)
+	await process_frame
+	var ddata: Dictionary = dungeon_scene.call("generate_and_render", 424242) as Dictionary
+	_assert(bool(ddata.get("valid", false)), "C++ EngineBridge.generate_dungeon_layout() succeeded")
+	var d_rooms: Array = ddata.get("rooms", []) as Array
+	var d_edges: Array = ddata.get("edges", []) as Array
+	_assert(d_rooms.size() >= 2 and d_edges.size() == d_rooms.size() - 1,
+		"DungeonPreview generated connected rooms (%d rooms, %d MST edges)" % [d_rooms.size(), d_edges.size()])
+	var d_layer := dungeon_scene.get_node_or_null("TileMapLayer") as TileMapLayer
+	_assert(d_layer != null and d_layer.get_used_cells().size() > 50,
+		"DungeonPreview TileMapLayer rendered dungeon walls & doorways")
+	dungeon_scene.queue_free()
+
 	GameManager.current_difficulty = "BEGINNER"
 	main_scene.queue_free()
 	host.queue_free()

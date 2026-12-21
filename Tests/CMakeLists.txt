@@ -365,5 +365,16 @@ else()
         set_target_properties(ReachabilityRegressionTest PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
     endif()
     add_test(NAME ReachabilityRegressionTest COMMAND ReachabilityRegressionTest)
+
+    add_executable(DungeonAbstractionTest
+        LevelEngine/DungeonAbstractionTest.cpp
+    )
+    target_link_libraries(DungeonAbstractionTest
+        AdaptiveProceduralLevelGeneration
+    )
+    if(WIN32)
+        set_target_properties(DungeonAbstractionTest PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    endif()
+    add_test(NAME DungeonAbstractionTest COMMAND DungeonAbstractionTest)
 endif()
 

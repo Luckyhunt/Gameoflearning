@@ -35,9 +35,9 @@ APLG uses a **hybrid C++20 + Godot 4 architecture** alongside a standalone Win32
 ### Key Integration Boundaries
 - **Godot ↔ C++ (`Engine/EngineBridge.h`, `Engine/EngineBridge.cpp`, `Src/GDExtension.cpp`)**:
   - `Src/GDExtension.cpp` exports `aplg_library_init` (referenced by `godot_project/adaptiveproceduralplatformer/aplg.gdextension`) and registers `EngineBridge` at `MODULE_INITIALIZATION_LEVEL_SCENE`.
-  - `EngineBridge` inherits `godot::Node` and lives in `Scenes/Main.tscn`.
-  - GDScript (`Analytics.gd`, `LevelController.gd`, `HUD.gd`, `PerformanceDashboard.gd`) calls `EngineBridge` methods (`report_performance_metrics`, `report_extended_metrics`, `get_difficulty_level`, `get_skill_score`, `get_performance_dashboard_stats`, `generate_adaptive_level`, `generate_guaranteed_level`).
-  - `EngineBridge` owns `APLG::IEngine`, `APLG::DifficultyManager`, and `APLG::PlayerModel`.
+  - `EngineBridge` inherits `godot::Node` and lives in `Scenes/Main.tscn` (and `Scenes/DungeonPreview.tscn`).
+  - GDScript (`Analytics.gd`, `LevelController.gd`, `HUD.gd`, `PerformanceDashboard.gd`, `DungeonGeneratorView.gd`) calls `EngineBridge` methods (`report_performance_metrics`, `report_extended_metrics`, `get_difficulty_level`, `get_skill_score`, `get_performance_dashboard_stats`, `generate_adaptive_level`, `generate_guaranteed_level`, `generate_dungeon_layout`).
+  - `EngineBridge` owns `APLG::IEngine`, `APLG::DifficultyManager`, and `APLG::PlayerModel`, and delegates dungeon room generation to `APLG::DungeonAbstraction`.
 - **Level Generation in Godot**:
   - `LevelController.gd` generates levels via `PygamePlatformGenerator.generate_level()` (deterministic jump-reachability validated container generator) combined with difficulty/performance data from `EngineBridge` and `GameManager`.
 
