@@ -1,0 +1,14 @@
+[gd_scene load_steps=2 format=3 uid="uid://aplg_dungeon_mode"]
+
+[ext_resource type="Script" path="res://Scripts/DungeonMode.gd" id="1_dungeon_mode"]
+
+[node name="DungeonMode" type="Node2D"]
+script = ExtResource("1_dungeon_mode")
+
+[node name="EngineBridge" type="EngineBridge" parent="."]
+
+[node name="TileMapLayer" type="TileMapLayer" parent="."]
+texture_filter = 1
+
+[node name="OverviewCamera" type="Camera2D" parent="."]
+enabled = true

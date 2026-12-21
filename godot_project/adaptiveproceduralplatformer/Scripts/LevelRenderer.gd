@@ -483,7 +483,7 @@ func _print_stats(ld: Dictionary) -> void:
 		int(stats.get("seed", 0)),
 		int(stats.get("jump_count", 0)),
 		float(stats.get("difficulty_score", 0.0)),
-		"YES" if bool(stats.get("valid", false)) else "NO",
+		"YES" if bool(stats.get("valid", ld.get("valid", false))) else "NO",
 		gen_name
 	])
 

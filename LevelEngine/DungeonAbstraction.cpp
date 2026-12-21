@@ -1,7 +1,8 @@
 // ============================================================
 // DungeonAbstraction.cpp
 //
-// C++20 port of Pygame-Platformer's dungeon_abstraction module
+// Optimized C++20 port & platformer extension of
+// Pygame-Platformer's dungeon_abstraction module
 // (branch: swayam, project/src/room/dungeon_abstraction).
 // ============================================================
 
@@ -12,9 +13,8 @@
 #include <cmath>
 #include <numeric>
 #include <queue>
-#include <set>
 #include <sstream>
-#include <unordered_set>
+#include <unordered_map>
 
 namespace APLG {
 
@@ -26,12 +26,18 @@ float64 round2(float64 v) {
     return std::round(v * 100.0) / 100.0;
 }
 
+float64 elapsedMs(const std::chrono::steady_clock::time_point& start,
+                  const std::chrono::steady_clock::time_point& end) {
+    return std::chrono::duration<float64, std::milli>(end - start).count();
+}
+
 // ──────────────────────────────────────────────────────────────
 // Disjoint Set (Union-Find) for Kruskal's MST
 // ──────────────────────────────────────────────────────────────
 class DisjointSet {
 public:
-    explicit DisjointSet(int32 n) : m_parent(static_cast<size_t>(n)), m_rank(static_cast<size_t>(n), 0) {
+    explicit DisjointSet(int32 n)
+        : m_parent(static_cast<size_t>(n)), m_rank(static_cast<size_t>(n), 0) {
         std::iota(m_parent.begin(), m_parent.end(), 0);
     }
 
@@ -62,56 +68,62 @@ private:
 };
 
 // ──────────────────────────────────────────────────────────────
-// Bowyer-Watson Delaunay Triangulation (zero dependencies)
+// Fast Flat-Vector Bowyer-Watson Delaunay Triangulation
+// (Precomputed circumcircle + bounding-box rejection, zero maps)
 // ──────────────────────────────────────────────────────────────
 struct Point2D {
     float64 x = 0.0;
     float64 y = 0.0;
 };
 
-struct Triangle {
+struct CachedTriangle {
     int32 a = 0;
     int32 b = 0;
     int32 c = 0;
+    float64 cx = 0.0;
+    float64 cy = 0.0;
+    float64 rSq = 0.0;
+    bool degenerate = false;
 };
 
 struct TriEdge {
     int32 u = 0;
     int32 v = 0;
     TriEdge(int32 p1, int32 p2) : u(std::min(p1, p2)), v(std::max(p1, p2)) {}
-    bool operator==(const TriEdge& other) const { return u == other.u && v == other.v; }
-    bool operator<(const TriEdge& other) const { return u < other.u || (u == other.u && v < other.v); }
+    bool operator==(const TriEdge& o) const { return u == o.u && v == o.v; }
+    bool operator<(const TriEdge& o) const { return u < o.u || (u == o.u && v < o.v); }
 };
 
-bool inCircumcircle(const Point2D& p, const Point2D& a, const Point2D& b, const Point2D& c) {
-    // Ensure counter-clockwise orientation
-    const float64 cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    const Point2D& p1 = a;
-    const Point2D& p2 = (cross >= 0.0) ? b : c;
-    const Point2D& p3 = (cross >= 0.0) ? c : b;
+CachedTriangle makeTriangle(int32 ia, int32 ib, int32 ic, const std::vector<Point2D>& pts) {
+    CachedTriangle t;
+    t.a = ia; t.b = ib; t.c = ic;
+    const Point2D& A = pts[static_cast<size_t>(ia)];
+    const Point2D& B = pts[static_cast<size_t>(ib)];
+    const Point2D& C = pts[static_cast<size_t>(ic)];
 
-    const float64 ax = p1.x - p.x;
-    const float64 ay = p1.y - p.y;
-    const float64 bx = p2.x - p.x;
-    const float64 by = p2.y - p.y;
-    const float64 cx = p3.x - p.x;
-    const float64 cy = p3.y - p.y;
+    const float64 d = 2.0 * (A.x * (B.y - C.y) + B.x * (C.y - A.y) + C.x * (A.y - B.y));
+    if (std::abs(d) < 1e-12) {
+        t.degenerate = true;
+        return t;
+    }
 
-    const float64 det =
-        (ax * ax + ay * ay) * (bx * cy - cx * by) -
-        (bx * bx + by * by) * (ax * cy - cx * ay) +
-        (cx * cx + cy * cy) * (ax * by - bx * ay);
+    const float64 aSq = A.x * A.x + A.y * A.y;
+    const float64 bSq = B.x * B.x + B.y * B.y;
+    const float64 cSq = C.x * C.x + C.y * C.y;
 
-    return det > 1e-12;
+    t.cx = (aSq * (B.y - C.y) + bSq * (C.y - A.y) + cSq * (A.y - B.y)) / d;
+    t.cy = (aSq * (C.x - B.x) + bSq * (A.x - C.x) + cSq * (B.x - A.x)) / d;
+    const float64 dx = A.x - t.cx;
+    const float64 dy = A.y - t.cy;
+    t.rSq = dx * dx + dy * dy;
+    return t;
 }
 
 std::vector<std::pair<int32, int32>> computeDelaunayEdges(const std::vector<Point2D>& inputPoints) {
     const int32 n = static_cast<int32>(inputPoints.size());
-    std::set<TriEdge> uniqueEdges;
     if (n < 2) return {};
     if (n == 2) return { {0, 1} };
 
-    // Copy points and append a large super-triangle
     std::vector<Point2D> pts = inputPoints;
     float64 minX = pts[0].x, maxX = pts[0].x;
     float64 minY = pts[0].y, maxY = pts[0].y;
@@ -127,60 +139,75 @@ std::vector<std::pair<int32, int32>> computeDelaunayEdges(const std::vector<Poin
     const float64 midX = (minX + maxX) * 0.5;
     const float64 midY = (minY + maxY) * 0.5;
 
-    const int32 s0 = n;
-    const int32 s1 = n + 1;
-    const int32 s2 = n + 2;
+    const int32 s0 = n, s1 = n + 1, s2 = n + 2;
     pts.push_back({ midX - 20.0 * dmax, midY - dmax });
     pts.push_back({ midX, midY + 20.0 * dmax });
     pts.push_back({ midX + 20.0 * dmax, midY - dmax });
 
-    std::vector<Triangle> triangles;
-    triangles.push_back({ s0, s1, s2 });
+    std::vector<CachedTriangle> triangles;
+    triangles.reserve(static_cast<size_t>(n) * 3 + 4);
+    triangles.push_back(makeTriangle(s0, s1, s2, pts));
+
+    std::vector<TriEdge> polygonEdges;
+    std::vector<CachedTriangle> goodTriangles;
+    polygonEdges.reserve(64);
+    goodTriangles.reserve(static_cast<size_t>(n) * 3 + 4);
 
     for (int32 i = 0; i < n; ++i) {
         const Point2D& p = pts[static_cast<size_t>(i)];
-        std::vector<Triangle> bad;
-        std::vector<Triangle> good;
+        polygonEdges.clear();
+        goodTriangles.clear();
 
         for (const auto& t : triangles) {
-            if (inCircumcircle(p, pts[static_cast<size_t>(t.a)],
-                               pts[static_cast<size_t>(t.b)],
-                               pts[static_cast<size_t>(t.c)])) {
-                bad.push_back(t);
+            if (t.degenerate) continue;
+            const float64 ex = p.x - t.cx;
+            const float64 ey = p.y - t.cy;
+            if (ex * ex + ey * ey <= t.rSq + 1e-9) {
+                polygonEdges.emplace_back(t.a, t.b);
+                polygonEdges.emplace_back(t.b, t.c);
+                polygonEdges.emplace_back(t.c, t.a);
             } else {
-                good.push_back(t);
+                goodTriangles.push_back(t);
             }
         }
 
-        std::map<TriEdge, int32> edgeCounts;
-        for (const auto& t : bad) {
-            edgeCounts[TriEdge(t.a, t.b)]++;
-            edgeCounts[TriEdge(t.b, t.c)]++;
-            edgeCounts[TriEdge(t.c, t.a)]++;
-        }
-
-        for (const auto& kv : edgeCounts) {
-            if (kv.second == 1) {
-                good.push_back({ kv.first.u, kv.first.v, i });
+        // Sort + keep only boundary edges (count == 1) — zero heap map allocations!
+        std::sort(polygonEdges.begin(), polygonEdges.end());
+        size_t idx = 0;
+        while (idx < polygonEdges.size()) {
+            size_t next = idx + 1;
+            while (next < polygonEdges.size() && polygonEdges[next] == polygonEdges[idx]) {
+                ++next;
             }
+            if (next - idx == 1) {
+                CachedTriangle nt = makeTriangle(polygonEdges[idx].u, polygonEdges[idx].v, i, pts);
+                if (!nt.degenerate) {
+                    goodTriangles.push_back(nt);
+                }
+            }
+            idx = next;
         }
-        triangles = std::move(good);
+        triangles.swap(goodTriangles);
     }
 
+    std::vector<TriEdge> outEdges;
+    outEdges.reserve(triangles.size() * 3);
     for (const auto& t : triangles) {
         if (t.a >= n || t.b >= n || t.c >= n) continue;
-        uniqueEdges.insert(TriEdge(t.a, t.b));
-        uniqueEdges.insert(TriEdge(t.b, t.c));
-        uniqueEdges.insert(TriEdge(t.c, t.a));
+        outEdges.emplace_back(t.a, t.b);
+        outEdges.emplace_back(t.b, t.c);
+        outEdges.emplace_back(t.c, t.a);
     }
+    std::sort(outEdges.begin(), outEdges.end());
+    outEdges.erase(std::unique(outEdges.begin(), outEdges.end()), outEdges.end());
 
     std::vector<std::pair<int32, int32>> result;
-    result.reserve(uniqueEdges.size());
-    for (const auto& e : uniqueEdges) {
+    result.reserve(outEdges.size());
+    for (const auto& e : outEdges) {
         result.emplace_back(e.u, e.v);
     }
 
-    // Fallback for perfectly collinear input points
+    // Collinear fallback
     if (result.empty()) {
         std::vector<int32> order(static_cast<size_t>(n));
         std::iota(order.begin(), order.end(), 0);
@@ -190,9 +217,8 @@ std::vector<std::pair<int32, int32>> computeDelaunayEdges(const std::vector<Poin
             return (a.x != b.x) ? (a.x < b.x) : (a.y < b.y);
         });
         for (int32 i = 0; i + 1 < n; ++i) {
-            int32 u = std::min(order[static_cast<size_t>(i)], order[static_cast<size_t>(i + 1)]);
-            int32 v = std::max(order[static_cast<size_t>(i)], order[static_cast<size_t>(i + 1)]);
-            result.emplace_back(u, v);
+            result.emplace_back(std::min(order[static_cast<size_t>(i)], order[static_cast<size_t>(i + 1)]),
+                                std::max(order[static_cast<size_t>(i)], order[static_cast<size_t>(i + 1)]));
         }
     }
 
@@ -220,7 +246,7 @@ void DungeonAbstraction::generateRooms(int32 numRooms, int32 minSize, int32 maxS
     m_rooms.clear();
     if (numRooms <= 0) return;
 
-    const int32 lo = std::max(3, std::min(minSize, maxSize));
+    const int32 lo = std::max(5, std::min(minSize, maxSize));
     const int32 hi = std::max(lo, std::max(minSize, maxSize));
 
     std::uniform_int_distribution<int32> sizeDist(lo, hi);
@@ -244,9 +270,13 @@ void DungeonAbstraction::generateRooms(int32 numRooms, int32 minSize, int32 maxS
     }
 }
 
-void DungeonAbstraction::separateRooms(float64 pushStrength, int32 maxIterations) {
-    for (int32 iter = 0; iter < maxIterations; ++iter) {
+int32 DungeonAbstraction::separateRooms(float64 pushStrength, int32 maxIterations) {
+    int32 iter = 0;
+    for (; iter < maxIterations; ++iter) {
         bool separated = true;
+        // Mild damping near later iterations reduces oscillation
+        const float64 step = (iter > 200) ? (pushStrength * 0.75) : pushStrength;
+
         for (size_t i = 0; i < m_rooms.size(); ++i) {
             for (size_t j = i + 1; j < m_rooms.size(); ++j) {
                 DungeonRoom& r1 = m_rooms[i];
@@ -259,18 +289,21 @@ void DungeonAbstraction::separateRooms(float64 pushStrength, int32 maxIterations
                     const float64 dy = static_cast<float64>(c1.y) - static_cast<float64>(c2.y);
                     const float64 dist = std::hypot(dx, dy);
 
-                    const float64 nx = (dist == 0.0) ? 1.0 : (dx / dist);
-                    const float64 ny = (dist == 0.0) ? 0.0 : (dy / dist);
+                    const float64 nx = (dist < 1e-6) ? 1.0 : (dx / dist);
+                    const float64 ny = (dist < 1e-6) ? 0.0 : (dy / dist);
 
-                    r1.x += nx * pushStrength;
-                    r1.y += ny * pushStrength;
-                    r2.x -= nx * pushStrength;
-                    r2.y -= ny * pushStrength;
+                    r1.x += nx * step;
+                    r1.y += ny * step;
+                    r2.x -= nx * step;
+                    r2.y -= ny * step;
                 }
             }
         }
-        if (separated) break;
+        if (separated) {
+            return iter + 1;
+        }
     }
+    return maxIterations;
 }
 
 void DungeonAbstraction::filterMainRooms(int32 minW, int32 minH) {
@@ -286,6 +319,7 @@ void DungeonAbstraction::filterMainRooms(int32 minW, int32 minH) {
 
 const std::vector<std::pair<int32, int32>>& DungeonAbstraction::buildMST() {
     m_mstPairs.clear();
+    m_candidatePairs.clear();
     const int32 n = static_cast<int32>(m_mainRooms.size());
     if (n < 2) return m_mstPairs;
 
@@ -296,7 +330,7 @@ const std::vector<std::pair<int32, int32>>& DungeonAbstraction::buildMST() {
         pts.push_back({ static_cast<float64>(c.x), static_cast<float64>(c.y) });
     }
 
-    auto candidatePairs = computeDelaunayEdges(pts);
+    m_candidatePairs = computeDelaunayEdges(pts);
 
     struct WeightedEdge {
         int32 u;
@@ -304,8 +338,8 @@ const std::vector<std::pair<int32, int32>>& DungeonAbstraction::buildMST() {
         float64 weight;
     };
     std::vector<WeightedEdge> weightedEdges;
-    weightedEdges.reserve(candidatePairs.size());
-    for (const auto& p : candidatePairs) {
+    weightedEdges.reserve(m_candidatePairs.size());
+    for (const auto& p : m_candidatePairs) {
         const Vec2 cu = m_mainRooms[static_cast<size_t>(p.first)].center();
         const Vec2 cv = m_mainRooms[static_cast<size_t>(p.second)].center();
         const float64 w = round2(std::hypot(static_cast<float64>(cv.x - cu.x),
@@ -331,21 +365,24 @@ const std::vector<std::pair<int32, int32>>& DungeonAbstraction::buildMST() {
     return m_mstPairs;
 }
 
-void DungeonAbstraction::packAlongMST(float64 minSharedEdge, float64 slideStep) {
+void DungeonAbstraction::packAlongMST(float64 minSharedEdge, float64 slideStep, bool integerSnap) {
     const int32 n = static_cast<int32>(m_mainRooms.size());
     if (n < 2) {
         m_rootRoomId = (n == 1) ? 0 : -1;
+        if (n == 1 && integerSnap) {
+            m_mainRooms[0].x = std::round(m_mainRooms[0].x);
+            m_mainRooms[0].y = std::round(m_mainRooms[0].y);
+        }
         return;
     }
 
-    // Build adjacency list from MST edges
     std::vector<std::vector<int32>> adj(static_cast<size_t>(n));
     for (const auto& e : m_mstPairs) {
         adj[static_cast<size_t>(e.first)].push_back(e.second);
         adj[static_cast<size_t>(e.second)].push_back(e.first);
     }
 
-    // Choose root closest to average centroid
+    // Pick root closest to centroid
     float64 sumX = 0.0, sumY = 0.0;
     for (const auto& r : m_mainRooms) {
         const Vec2 c = r.center();
@@ -356,13 +393,12 @@ void DungeonAbstraction::packAlongMST(float64 minSharedEdge, float64 slideStep) 
     const float64 avgY = sumY / static_cast<float64>(n);
 
     int32 rootId = 0;
-    float64 bestDist = std::hypot(
-        static_cast<float64>(m_mainRooms[0].center().x) - avgX,
-        static_cast<float64>(m_mainRooms[0].center().y) - avgY
-    );
+    float64 bestDist = std::hypot(static_cast<float64>(m_mainRooms[0].center().x) - avgX,
+                                  static_cast<float64>(m_mainRooms[0].center().y) - avgY);
     for (int32 i = 1; i < n; ++i) {
         const Vec2 c = m_mainRooms[static_cast<size_t>(i)].center();
-        const float64 d = std::hypot(static_cast<float64>(c.x) - avgX, static_cast<float64>(c.y) - avgY);
+        const float64 d = std::hypot(static_cast<float64>(c.x) - avgX,
+                                     static_cast<float64>(c.y) - avgY);
         if (d < bestDist) {
             bestDist = d;
             rootId = i;
@@ -370,7 +406,12 @@ void DungeonAbstraction::packAlongMST(float64 minSharedEdge, float64 slideStep) 
     }
     m_rootRoomId = rootId;
 
-    // BFS pack along MST
+    // Snap root to integer coordinates before BFS so every flush neighbor aligns on exact integer tile edges
+    if (integerSnap) {
+        m_mainRooms[static_cast<size_t>(rootId)].x = std::round(m_mainRooms[static_cast<size_t>(rootId)].x);
+        m_mainRooms[static_cast<size_t>(rootId)].y = std::round(m_mainRooms[static_cast<size_t>(rootId)].y);
+    }
+
     std::vector<bool> isPlaced(static_cast<size_t>(n), false);
     std::vector<int32> placedIds;
     std::queue<int32> q;
@@ -387,7 +428,23 @@ void DungeonAbstraction::packAlongMST(float64 minSharedEdge, float64 slideStep) 
         for (int32 childId : adj[static_cast<size_t>(parentId)]) {
             if (isPlaced[static_cast<size_t>(childId)]) continue;
             DungeonRoom& child = m_mainRooms[static_cast<size_t>(childId)];
-            snapChildToParent(parent, child, placedIds, minSharedEdge, slideStep);
+
+            bool snapped = snapChildToParent(parent, child, placedIds, minSharedEdge, slideStep, integerSnap);
+            if (!snapped) {
+                // Multi-parent fallback: try attaching flush to any already-placed room
+                for (int32 altId : placedIds) {
+                    if (snapChildToParent(m_mainRooms[static_cast<size_t>(altId)],
+                                          child, placedIds, minSharedEdge, slideStep, integerSnap)) {
+                        snapped = true;
+                        break;
+                    }
+                }
+            }
+            if (!snapped && integerSnap) {
+                child.x = std::round(child.x);
+                child.y = std::round(child.y);
+            }
+
             isPlaced[static_cast<size_t>(childId)] = true;
             placedIds.push_back(childId);
             q.push(childId);
@@ -395,17 +452,17 @@ void DungeonAbstraction::packAlongMST(float64 minSharedEdge, float64 slideStep) 
     }
 }
 
-void DungeonAbstraction::snapChildToParent(const DungeonRoom& parent,
+bool DungeonAbstraction::snapChildToParent(const DungeonRoom& parent,
                                            DungeonRoom& child,
                                            const std::vector<int32>& placedIds,
                                            float64 minOverlap,
-                                           float64 slideStep) const {
+                                           float64 slideStep,
+                                           bool integerSnap) const {
     const Vec2 pc = parent.center();
     const Vec2 cc = child.center();
     const float64 dx = static_cast<float64>(cc.x - pc.x);
     const float64 dy = static_cast<float64>(cc.y - pc.y);
 
-    // 0=right, 1=left, 2=bottom, 3=top
     std::array<int32, 4> sides;
     if (std::abs(dx) >= std::abs(dy)) {
         sides[0] = (dx >= 0.0) ? 0 : 1;
@@ -423,7 +480,7 @@ void DungeonAbstraction::snapChildToParent(const DungeonRoom& parent,
     const float64 origY = child.y;
 
     for (int32 side : sides) {
-        auto candidates = generateWallCandidates(parent, child, side, minOverlap, slideStep);
+        auto candidates = generateWallCandidates(parent, child, side, minOverlap, slideStep, integerSnap);
         for (const auto& cand : candidates) {
             child.x = cand.x;
             child.y = cand.y;
@@ -435,14 +492,14 @@ void DungeonAbstraction::snapChildToParent(const DungeonRoom& parent,
                 }
             }
             if (!overlapsAny) {
-                return;
+                return true;
             }
         }
     }
 
-    // Fallback: keep original coordinates if every side candidate collides
     child.x = origX;
     child.y = origY;
+    return false;
 }
 
 std::vector<DungeonAbstraction::CandidatePos> DungeonAbstraction::generateWallCandidates(
@@ -450,24 +507,31 @@ std::vector<DungeonAbstraction::CandidatePos> DungeonAbstraction::generateWallCa
     const DungeonRoom& child,
     int32 side,
     float64 minOverlap,
-    float64 slideStep) const {
+    float64 slideStep,
+    bool integerSnap) const {
     std::vector<CandidatePos> candidates;
     const float64 origCx = static_cast<float64>(child.center().x);
     const float64 origCy = static_cast<float64>(child.center().y);
-    const float64 step = std::max(0.5, slideStep);
+    const float64 step = integerSnap ? std::max(1.0, std::round(slideStep)) : std::max(0.5, slideStep);
+    const float64 ov = integerSnap ? std::max(4.0, std::round(minOverlap)) : minOverlap;
 
     if (side == 0 || side == 1) { // right or left
         const float64 fixedX = (side == 1)
             ? (parent.x - static_cast<float64>(child.width))
             : (parent.x + static_cast<float64>(parent.width));
-        const float64 minY = parent.y - static_cast<float64>(child.height) + minOverlap;
-        const float64 maxY = parent.y + static_cast<float64>(parent.height) - minOverlap;
+        float64 minY = parent.y - static_cast<float64>(child.height) + ov;
+        float64 maxY = parent.y + static_cast<float64>(parent.height) - ov;
+        if (integerSnap) {
+            minY = std::ceil(minY);
+            maxY = std::floor(maxY);
+        }
         if (minY > maxY) {
-            const float64 midY = parent.y + (static_cast<float64>(parent.height - child.height)) * 0.5;
-            return { { fixedX, midY } };
+            float64 midY = parent.y + static_cast<float64>(parent.height - child.height) * 0.5;
+            if (integerSnap) midY = std::round(midY);
+            return { { integerSnap ? std::round(fixedX) : fixedX, midY } };
         }
         for (float64 y = minY; y <= maxY + 1e-6; y += step) {
-            candidates.push_back({ fixedX, y });
+            candidates.push_back({ integerSnap ? std::round(fixedX) : fixedX, integerSnap ? std::round(y) : y });
         }
         std::sort(candidates.begin(), candidates.end(), [&](const CandidatePos& a, const CandidatePos& b) {
             const float64 da = std::abs((a.y + static_cast<float64>(child.height) * 0.5) - origCy);
@@ -478,14 +542,19 @@ std::vector<DungeonAbstraction::CandidatePos> DungeonAbstraction::generateWallCa
         const float64 fixedY = (side == 3)
             ? (parent.y - static_cast<float64>(child.height))
             : (parent.y + static_cast<float64>(parent.height));
-        const float64 minX = parent.x - static_cast<float64>(child.width) + minOverlap;
-        const float64 maxX = parent.x + static_cast<float64>(parent.width) - minOverlap;
+        float64 minX = parent.x - static_cast<float64>(child.width) + ov;
+        float64 maxX = parent.x + static_cast<float64>(parent.width) - ov;
+        if (integerSnap) {
+            minX = std::ceil(minX);
+            maxX = std::floor(maxX);
+        }
         if (minX > maxX) {
-            const float64 midX = parent.x + (static_cast<float64>(parent.width - child.width)) * 0.5;
-            return { { midX, fixedY } };
+            float64 midX = parent.x + static_cast<float64>(parent.width - child.width) * 0.5;
+            if (integerSnap) midX = std::round(midX);
+            return { { midX, integerSnap ? std::round(fixedY) : fixedY } };
         }
         for (float64 x = minX; x <= maxX + 1e-6; x += step) {
-            candidates.push_back({ x, fixedY });
+            candidates.push_back({ integerSnap ? std::round(x) : x, integerSnap ? std::round(fixedY) : fixedY });
         }
         std::sort(candidates.begin(), candidates.end(), [&](const CandidatePos& a, const CandidatePos& b) {
             const float64 da = std::abs((a.x + static_cast<float64>(child.width) * 0.5) - origCx);
@@ -509,7 +578,7 @@ bool DungeonAbstraction::computeSharedEdge(const DungeonRoom& r1,
         const float64 yStart = std::max(r1.y, r2.y);
         const float64 yEnd = std::min(r1.y + static_cast<float64>(r1.height),
                                       r2.y + static_cast<float64>(r2.height));
-        if (yEnd > yStart) {
+        if (yEnd - yStart >= 4.0) {
             outStart = Vec2(static_cast<float32>(round2(wallX)), static_cast<float32>(round2(yStart)));
             outEnd = Vec2(static_cast<float32>(round2(wallX)), static_cast<float32>(round2(yEnd)));
             return true;
@@ -522,7 +591,7 @@ bool DungeonAbstraction::computeSharedEdge(const DungeonRoom& r1,
         const float64 wallY = (std::abs(r1Bottom - r2.y) <= eps) ? r2.y : r1.y;
         const float64 xStart = std::max(r1.x, r2.x);
         const float64 xEnd = std::min(r1Right, r2Right);
-        if (xEnd > xStart) {
+        if (xEnd - xStart >= 4.0) {
             outStart = Vec2(static_cast<float32>(round2(xStart)), static_cast<float32>(round2(wallY)));
             outEnd = Vec2(static_cast<float32>(round2(xEnd)), static_cast<float32>(round2(wallY)));
             return true;
@@ -532,10 +601,79 @@ bool DungeonAbstraction::computeSharedEdge(const DungeonRoom& r1,
     return false;
 }
 
-const std::vector<DungeonEdge>& DungeonAbstraction::finalizeGraph() {
-    m_edges.clear();
-    m_edges.reserve(m_mstPairs.size());
+void DungeonAbstraction::assignRoomRoles() {
+    const int32 n = static_cast<int32>(m_mainRooms.size());
+    if (n == 0) {
+        m_startRoomId = -1;
+        m_exitRoomId = -1;
+        return;
+    }
+    for (auto& rm : m_mainRooms) {
+        rm.role = DungeonRoomRole::Combat;
+    }
+    if (n == 1) {
+        m_startRoomId = 0;
+        m_exitRoomId = 0;
+        m_mainRooms[0].role = DungeonRoomRole::Start;
+        return;
+    }
 
+    // Build adjacency list from all finalized edges
+    std::vector<std::vector<int32>> adj(static_cast<size_t>(n));
+    for (const auto& e : m_edges) {
+        adj[static_cast<size_t>(e.u)].push_back(e.v);
+        adj[static_cast<size_t>(e.v)].push_back(e.u);
+    }
+
+    auto bfsFarthest = [&](int32 src, std::vector<int32>& outDist) -> int32 {
+        outDist.assign(static_cast<size_t>(n), -1);
+        std::queue<int32> q;
+        outDist[static_cast<size_t>(src)] = 0;
+        q.push(src);
+        int32 farNode = src;
+        while (!q.empty()) {
+            const int32 u = q.front();
+            q.pop();
+            if (outDist[static_cast<size_t>(u)] > outDist[static_cast<size_t>(farNode)]) {
+                farNode = u;
+            }
+            for (int32 v : adj[static_cast<size_t>(u)]) {
+                if (outDist[static_cast<size_t>(v)] == -1) {
+                    outDist[static_cast<size_t>(v)] = outDist[static_cast<size_t>(u)] + 1;
+                    q.push(v);
+                }
+            }
+        }
+        return farNode;
+    };
+
+    // Tree diameter endpoints make ideal Start -> Exit progression
+    std::vector<int32> dist;
+    const int32 root = (m_rootRoomId >= 0 && m_rootRoomId < n) ? m_rootRoomId : 0;
+    m_startRoomId = bfsFarthest(root, dist);
+    m_exitRoomId = bfsFarthest(m_startRoomId, dist);
+
+    m_mainRooms[static_cast<size_t>(m_startRoomId)].role = DungeonRoomRole::Start;
+    m_mainRooms[static_cast<size_t>(m_exitRoomId)].role = DungeonRoomRole::Exit;
+
+    // Assign any dead-end non-start/exit room as Treasure
+    for (int32 i = 0; i < n; ++i) {
+        if (i == m_startRoomId || i == m_exitRoomId) continue;
+        if (adj[static_cast<size_t>(i)].size() == 1) {
+            m_mainRooms[static_cast<size_t>(i)].role = DungeonRoomRole::Treasure;
+        }
+    }
+}
+
+const std::vector<DungeonEdge>& DungeonAbstraction::finalizeGraph(float64 loopEdgeRatio) {
+    m_edges.clear();
+    m_edges.reserve(m_mstPairs.size() + 4);
+
+    // Track included pairs
+    std::vector<std::pair<int32, int32>> used = m_mstPairs;
+    std::sort(used.begin(), used.end());
+
+    // 1. Add all MST edges (flagging any non-touching edge for corridor fallback)
     for (const auto& pair : m_mstPairs) {
         const DungeonRoom& r1 = m_mainRooms[static_cast<size_t>(pair.first)];
         const DungeonRoom& r2 = m_mainRooms[static_cast<size_t>(pair.second)];
@@ -548,9 +686,51 @@ const std::vector<DungeonEdge>& DungeonAbstraction::finalizeGraph() {
         edge.weight = round2(std::hypot(static_cast<float64>(c2.x - c1.x),
                                         static_cast<float64>(c2.y - c1.y)));
         edge.hasSharedEdge = computeSharedEdge(r1, r2, edge.sharedStart, edge.sharedEnd);
+        edge.isLoop = false;
+        edge.needsCorridor = !edge.hasSharedEdge;
         m_edges.push_back(edge);
     }
 
+    // 2. Add optional cycle/loop edges from unused pairs that naturally share a wall
+    if (loopEdgeRatio > 0.0 && m_mainRooms.size() >= 3) {
+        std::vector<DungeonEdge> extraShared;
+        const size_t n = m_mainRooms.size();
+        for (size_t i = 0; i < n; ++i) {
+            for (size_t j = i + 1; j < n; ++j) {
+                const auto p = std::make_pair(static_cast<int32>(i), static_cast<int32>(j));
+                if (std::binary_search(used.begin(), used.end(), p)) continue;
+
+                Vec2 s1, s2;
+                if (computeSharedEdge(m_mainRooms[i], m_mainRooms[j], s1, s2)) {
+                    const Vec2 c1 = m_mainRooms[i].center();
+                    const Vec2 c2 = m_mainRooms[j].center();
+                    DungeonEdge e;
+                    e.u = p.first;
+                    e.v = p.second;
+                    e.weight = round2(std::hypot(static_cast<float64>(c2.x - c1.x),
+                                                 static_cast<float64>(c2.y - c1.y)));
+                    e.hasSharedEdge = true;
+                    e.isLoop = true;
+                    e.needsCorridor = false;
+                    e.sharedStart = s1;
+                    e.sharedEnd = s2;
+                    extraShared.push_back(e);
+                }
+            }
+        }
+        if (!extraShared.empty()) {
+            const size_t maxLoops = std::max<size_t>(
+                1, static_cast<size_t>(std::ceil(static_cast<float64>(m_mstPairs.size()) * loopEdgeRatio))
+            );
+            std::shuffle(extraShared.begin(), extraShared.end(), m_rng);
+            const size_t take = std::min(maxLoops, extraShared.size());
+            for (size_t k = 0; k < take; ++k) {
+                m_edges.push_back(extraShared[k]);
+            }
+        }
+    }
+
+    assignRoomRoles();
     return m_edges;
 }
 
@@ -558,9 +738,15 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
                                    const std::vector<DungeonEdge>& edges,
                                    int32 padding,
                                    int32 doorWidth,
+                                   int32 corridorWidth,
+                                   bool generateInteriorPlatforms,
+                                   uint32 seedVal,
                                    std::vector<std::string>& outCharMatrix,
                                    DungeonRasterMeta& outMeta,
                                    LevelData& outLevelData,
+                                   std::vector<DungeonPlatformSpan>& outPlatforms,
+                                   std::vector<Vec2i>& outDoorways,
+                                   int32& outCorridorCount,
                                    char wallChar,
                                    char floorChar,
                                    char emptyChar,
@@ -568,6 +754,9 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
     outCharMatrix.clear();
     outMeta = DungeonRasterMeta{};
     outLevelData = LevelData{};
+    outPlatforms.clear();
+    outDoorways.clear();
+    outCorridorCount = 0;
 
     if (rooms.empty()) {
         outLevelData.width = 0;
@@ -577,9 +766,10 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
 
     struct SnappedBox {
         int32 x0, y0, x1, y1;
+        int32 id;
+        DungeonRoomRole role;
     };
 
-    // 1. Snap every room to integer bounds: (x0, y0, x1, y1) inclusive
     std::vector<SnappedBox> snapped(rooms.size());
     std::unordered_map<int32, size_t> idToIdx;
     int32 minX = 0, minY = 0, maxX = 0, maxY = 0;
@@ -590,28 +780,22 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
         int32 y0 = static_cast<int32>(std::llround(rm.y));
         int32 x1 = static_cast<int32>(std::llround(rm.x + static_cast<float64>(rm.width)));
         int32 y1 = static_cast<int32>(std::llround(rm.y + static_cast<float64>(rm.height)));
-        if (x1 <= x0) x1 = x0 + 1;
-        if (y1 <= y0) y1 = y0 + 1;
+        if (x1 <= x0 + 1) x1 = x0 + 2;
+        if (y1 <= y0 + 1) y1 = y0 + 2;
 
-        snapped[i] = { x0, y0, x1, y1 };
+        snapped[i] = { x0, y0, x1, y1, rm.id, rm.role };
         idToIdx[rm.id] = i;
 
         if (i == 0) {
-            minX = x0; maxX = x1;
-            minY = y0; maxY = y1;
+            minX = x0; maxX = x1; minY = y0; maxY = y1;
         } else {
-            minX = std::min(minX, x0);
-            maxX = std::max(maxX, x1);
-            minY = std::min(minY, y0);
-            maxY = std::max(maxY, y1);
+            minX = std::min(minX, x0); maxX = std::max(maxX, x1);
+            minY = std::min(minY, y0); maxY = std::max(maxY, y1);
         }
     }
 
-    const int32 pad = std::max(0, padding);
-    minX -= pad;
-    minY -= pad;
-    maxX += pad;
-    maxY += pad;
+    const int32 pad = std::max(2, padding);
+    minX -= pad; minY -= pad; maxX += pad; maxY += pad;
 
     const int32 cols = std::max(1, maxX - minX + 1);
     const int32 rows = std::max(1, maxY - minY + 1);
@@ -631,17 +815,30 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
         return r >= 0 && r < rows && c >= 0 && c < cols;
     };
 
-    // PASS 1: Fill room interiors ONLY (never overwrites walls)
+    auto setSolid = [&](int32 r, int32 c) {
+        if (!inBounds(r, c)) return;
+        outCharMatrix[static_cast<size_t>(r)][static_cast<size_t>(c)] = wallChar;
+        outLevelData.tiles[static_cast<size_t>(r)][static_cast<size_t>(c)] = TileType::Solid;
+    };
+
+    auto setOpen = [&](int32 r, int32 c, char ch) {
+        if (!inBounds(r, c)) return;
+        outCharMatrix[static_cast<size_t>(r)][static_cast<size_t>(c)] = ch;
+        outLevelData.tiles[static_cast<size_t>(r)][static_cast<size_t>(c)] = TileType::Empty;
+    };
+
+    // Track cells belonging to any room interior so corridors never overwrite room walls unnecessarily
+    std::vector<std::vector<bool>> isInterior(static_cast<size_t>(rows), std::vector<bool>(static_cast<size_t>(cols), false));
+
+    // PASS 1: Fill room interiors
     for (const auto& b : snapped) {
-        const int32 cStart = b.x0 - minX;
-        const int32 cEnd   = b.x1 - minX;
-        const int32 rStart = b.y0 - minY;
-        const int32 rEnd   = b.y1 - minY;
+        const int32 cStart = b.x0 - minX, cEnd = b.x1 - minX;
+        const int32 rStart = b.y0 - minY, rEnd = b.y1 - minY;
         for (int32 r = rStart + 1; r < rEnd; ++r) {
             for (int32 c = cStart + 1; c < cEnd; ++c) {
                 if (inBounds(r, c)) {
-                    outCharMatrix[static_cast<size_t>(r)][static_cast<size_t>(c)] = floorChar;
-                    outLevelData.tiles[static_cast<size_t>(r)][static_cast<size_t>(c)] = TileType::Empty;
+                    setOpen(r, c, floorChar);
+                    isInterior[static_cast<size_t>(r)][static_cast<size_t>(c)] = true;
                 }
             }
         }
@@ -649,35 +846,24 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
 
     // PASS 2: Draw single-line perimeter walls for every room
     for (const auto& b : snapped) {
-        const int32 cStart = b.x0 - minX;
-        const int32 cEnd   = b.x1 - minX;
-        const int32 rStart = b.y0 - minY;
-        const int32 rEnd   = b.y1 - minY;
-
+        const int32 cStart = b.x0 - minX, cEnd = b.x1 - minX;
+        const int32 rStart = b.y0 - minY, rEnd = b.y1 - minY;
         for (int32 c = cStart; c <= cEnd; ++c) {
-            if (inBounds(rStart, c)) {
-                outCharMatrix[static_cast<size_t>(rStart)][static_cast<size_t>(c)] = wallChar;
-                outLevelData.tiles[static_cast<size_t>(rStart)][static_cast<size_t>(c)] = TileType::Solid;
-            }
-            if (inBounds(rEnd, c)) {
-                outCharMatrix[static_cast<size_t>(rEnd)][static_cast<size_t>(c)] = wallChar;
-                outLevelData.tiles[static_cast<size_t>(rEnd)][static_cast<size_t>(c)] = TileType::Solid;
-            }
+            setSolid(rStart, c);
+            setSolid(rEnd, c);
         }
         for (int32 r = rStart; r <= rEnd; ++r) {
-            if (inBounds(r, cStart)) {
-                outCharMatrix[static_cast<size_t>(r)][static_cast<size_t>(cStart)] = wallChar;
-                outLevelData.tiles[static_cast<size_t>(r)][static_cast<size_t>(cStart)] = TileType::Solid;
-            }
-            if (inBounds(r, cEnd)) {
-                outCharMatrix[static_cast<size_t>(r)][static_cast<size_t>(cEnd)] = wallChar;
-                outLevelData.tiles[static_cast<size_t>(r)][static_cast<size_t>(cEnd)] = TileType::Solid;
-            }
+            setSolid(r, cStart);
+            setSolid(r, cEnd);
         }
     }
 
-    // PASS 3: Carve openings strictly along the single shared wall line
+    // PASS 3: Carve shared-wall doors OR L-shaped fallback corridors
     const int32 halfDoor = std::max(1, doorWidth / 2);
+    const int32 halfCorr = std::max(1, corridorWidth / 2);
+
+    // Track vertical door openings per room for interior landing ledges
+    std::vector<std::vector<Vec2i>> roomDoorCoords(snapped.size());
 
     for (const auto& e : edges) {
         auto itU = idToIdx.find(e.u);
@@ -686,65 +872,168 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
 
         const SnappedBox& u = snapped[itU->second];
         const SnappedBox& v = snapped[itV->second];
+        bool carved = false;
 
         if (u.x1 == v.x0 || v.x1 == u.x0) {
             const int32 wallX = (u.x1 == v.x0) ? v.x0 : u.x0;
             const int32 yLo = std::max(u.y0, v.y0);
             const int32 yHi = std::min(u.y1, v.y1);
-            if (yHi - yLo >= 2) {
+            if (yHi - yLo >= 3) {
                 const int32 wallC = wallX - minX;
                 const int32 midR = ((yLo + yHi) / 2) - minY;
                 const int32 openStart = std::max((yLo + 1) - minY, midR - halfDoor);
                 const int32 openEnd   = std::min((yHi - 1) - minY, midR + halfDoor);
                 for (int32 r = openStart; r <= openEnd; ++r) {
-                    if (inBounds(r, wallC)) {
-                        outCharMatrix[static_cast<size_t>(r)][static_cast<size_t>(wallC)] = doorChar;
-                        outLevelData.tiles[static_cast<size_t>(r)][static_cast<size_t>(wallC)] = TileType::Empty;
-                    }
+                    setOpen(r, wallC, doorChar);
+                    isInterior[static_cast<size_t>(r)][static_cast<size_t>(wallC)] = true;
                 }
+                const Vec2i dc(wallC, (openStart + openEnd) / 2);
+                outDoorways.push_back(dc);
+                roomDoorCoords[itU->second].push_back(dc);
+                roomDoorCoords[itV->second].push_back(dc);
+                carved = true;
             }
         } else if (u.y1 == v.y0 || v.y1 == u.y0) {
             const int32 wallY = (u.y1 == v.y0) ? v.y0 : u.y0;
             const int32 xLo = std::max(u.x0, v.x0);
             const int32 xHi = std::min(u.x1, v.x1);
-            if (xHi - xLo >= 2) {
+            if (xHi - xLo >= 3) {
                 const int32 wallR = wallY - minY;
                 const int32 midC = ((xLo + xHi) / 2) - minX;
                 const int32 openStart = std::max((xLo + 1) - minX, midC - halfDoor);
                 const int32 openEnd   = std::min((xHi - 1) - minX, midC + halfDoor);
                 for (int32 c = openStart; c <= openEnd; ++c) {
-                    if (inBounds(wallR, c)) {
-                        outCharMatrix[static_cast<size_t>(wallR)][static_cast<size_t>(c)] = doorChar;
-                        outLevelData.tiles[static_cast<size_t>(wallR)][static_cast<size_t>(c)] = TileType::Empty;
+                    setOpen(wallR, c, doorChar);
+                    isInterior[static_cast<size_t>(wallR)][static_cast<size_t>(c)] = true;
+                }
+                const Vec2i dc((openStart + openEnd) / 2, wallR);
+                outDoorways.push_back(dc);
+                roomDoorCoords[itU->second].push_back(dc);
+                roomDoorCoords[itV->second].push_back(dc);
+                carved = true;
+            }
+        }
+
+        // Guaranteed connectivity fallback: carve walled L-shaped corridor between room centers
+        if (!carved && !e.isLoop) {
+            const int32 ucx = ((u.x0 + u.x1) / 2) - minX;
+            const int32 ucy = ((u.y0 + u.y1) / 2) - minY;
+            const int32 vcx = ((v.x0 + v.x1) / 2) - minX;
+            const int32 vcy = ((v.y0 + v.y1) / 2) - minY;
+
+            auto carveH = [&](int32 rCenter, int32 c0, int32 c1) {
+                const int32 loC = std::min(c0, c1), hiC = std::max(c0, c1);
+                for (int32 c = loC - halfCorr; c <= hiC + halfCorr; ++c) {
+                    for (int32 dr = -halfCorr - 1; dr <= halfCorr + 1; ++dr) {
+                        const int32 r = rCenter + dr;
+                        if (!inBounds(r, c)) continue;
+                        if (std::abs(dr) == halfCorr + 1) {
+                            if (!isInterior[static_cast<size_t>(r)][static_cast<size_t>(c)]) {
+                                setSolid(r, c);
+                            }
+                        } else {
+                            setOpen(r, c, doorChar);
+                            isInterior[static_cast<size_t>(r)][static_cast<size_t>(c)] = true;
+                        }
                     }
                 }
+            };
+            auto carveV = [&](int32 cCenter, int32 r0, int32 r1) {
+                const int32 loR = std::min(r0, r1), hiR = std::max(r0, r1);
+                for (int32 r = loR - halfCorr; r <= hiR + halfCorr; ++r) {
+                    for (int32 dc = -halfCorr - 1; dc <= halfCorr + 1; ++dc) {
+                        const int32 c = cCenter + dc;
+                        if (!inBounds(r, c)) continue;
+                        if (std::abs(dc) == halfCorr + 1) {
+                            if (!isInterior[static_cast<size_t>(r)][static_cast<size_t>(c)]) {
+                                setSolid(r, c);
+                            }
+                        } else {
+                            setOpen(r, c, doorChar);
+                            isInterior[static_cast<size_t>(r)][static_cast<size_t>(c)] = true;
+                        }
+                    }
+                }
+            };
+
+            carveH(ucy, ucx, vcx);
+            carveV(vcx, ucy, vcy);
+            outDoorways.push_back(Vec2i(vcx, ucy));
+            ++outCorridorCount;
+        }
+    }
+
+    // PASS 4: Optional playable interior platforms for 2D platformer traversal
+    if (generateInteriorPlatforms) {
+        std::mt19937 rng(seedVal ^ 0x9E3779B9u);
+        for (size_t i = 0; i < snapped.size(); ++i) {
+            const SnappedBox& b = snapped[i];
+            const int32 cStart = (b.x0 - minX) + 1;
+            const int32 cEnd   = (b.x1 - minX) - 1;
+            const int32 rStart = (b.y0 - minY) + 1;
+            const int32 rEnd   = (b.y1 - minY) - 1;
+            const int32 innerW = cEnd - cStart + 1;
+            const int32 innerH = rEnd - rStart + 1;
+            if (innerW < 8 || innerH < 8) continue;
+
+            // Place staggered climbable horizontal ledges every 3 rows (max jump rise in Godot is ~3.4 tiles)
+            int32 rowCursor = rEnd - 3;
+            bool leftSide = (i % 2 == 0);
+            std::uniform_int_distribution<int32> lenDist(
+                std::max(4, innerW / 4),
+                std::max(5, innerW / 2)
+            );
+            while (rowCursor >= rStart + 4) {
+                const int32 plen = std::min(innerW - 4, lenDist(rng));
+                const int32 px = leftSide ? (cStart + 1) : (cEnd - plen);
+                for (int32 c = px; c < px + plen; ++c) {
+                    if (inBounds(rowCursor, c) &&
+                        outLevelData.tiles[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] == TileType::Empty) {
+                        outLevelData.tiles[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] = TileType::Platform;
+                        outCharMatrix[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] = '=';
+                    }
+                }
+                outPlatforms.push_back({ px, rowCursor, plen, b.id });
+
+                // Add a second stepping ledge on the opposite side for wider rooms
+                if (innerW >= 18) {
+                    const int32 plen2 = std::max(4, innerW / 4);
+                    const int32 px2 = leftSide ? (cEnd - plen2) : (cStart + 1);
+                    if (std::abs((px + plen / 2) - (px2 + plen2 / 2)) >= 6) {
+                        for (int32 c = px2; c < px2 + plen2; ++c) {
+                            if (inBounds(rowCursor, c) &&
+                                outLevelData.tiles[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] == TileType::Empty) {
+                                outLevelData.tiles[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] = TileType::Platform;
+                                outCharMatrix[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] = '=';
+                            }
+                        }
+                        outPlatforms.push_back({ px2, rowCursor, plen2, b.id });
+                    }
+                }
+
+                rowCursor -= 3;
+                leftSide = !leftSide;
             }
         }
     }
 
-    // Place spawn in room 0 center and exit in farthest room center
-    const SnappedBox& r0 = snapped[0];
-    outLevelData.spawnPosition = Vec2i(
-        ((r0.x0 + r0.x1) / 2) - minX,
-        ((r0.y0 + r0.y1) / 2) - minY
-    );
-    size_t farthestIdx = 0;
-    float64 bestDistSq = -1.0;
+    // Spawn in Start room floor, Exit in Exit room floor
+    size_t startIdx = 0;
+    size_t exitIdx = snapped.size() - 1;
     for (size_t i = 0; i < snapped.size(); ++i) {
-        const float64 cx = (snapped[i].x0 + snapped[i].x1) * 0.5;
-        const float64 cy = (snapped[i].y0 + snapped[i].y1) * 0.5;
-        const float64 sx = (r0.x0 + r0.x1) * 0.5;
-        const float64 sy = (r0.y0 + r0.y1) * 0.5;
-        const float64 dsq = (cx - sx) * (cx - sx) + (cy - sy) * (cy - sy);
-        if (dsq > bestDistSq) {
-            bestDistSq = dsq;
-            farthestIdx = i;
-        }
+        if (snapped[i].role == DungeonRoomRole::Start) startIdx = i;
+        if (snapped[i].role == DungeonRoomRole::Exit) exitIdx = i;
     }
-    const SnappedBox& rf = snapped[farthestIdx];
+
+    const SnappedBox& rs = snapped[startIdx];
+    outLevelData.spawnPosition = Vec2i(
+        ((rs.x0 + rs.x1) / 2) - minX,
+        (rs.y1 - 2) - minY
+    );
+    const SnappedBox& re = snapped[exitIdx];
     outLevelData.exitPosition = Vec2i(
-        ((rf.x0 + rf.x1) / 2) - minX,
-        ((rf.y0 + rf.y1) / 2) - minY
+        ((re.x0 + re.x1) / 2) - minX,
+        (re.y1 - 2) - minY
     );
 }
 
@@ -758,6 +1047,9 @@ std::string DungeonAbstraction::matrixToString(const std::vector<std::string>& m
 }
 
 DungeonResult DungeonAbstraction::generate(const DungeonConfig& config) {
+    using Clock = std::chrono::steady_clock;
+    const auto tTotalStart = Clock::now();
+
     DungeonResult result;
     uint32 actualSeed = config.seed;
     if (actualSeed == 0) {
@@ -769,33 +1061,65 @@ DungeonResult DungeonAbstraction::generate(const DungeonConfig& config) {
 
     DungeonAbstraction dungeon(config.center, config.radius);
     dungeon.seed(actualSeed);
+
+    auto t0 = Clock::now();
     dungeon.generateRooms(config.numRooms, config.minSize, config.maxSize);
-    dungeon.separateRooms(config.pushStrength, config.maxSeparationIterations);
+    result.timings.sampleMs = elapsedMs(t0, Clock::now());
+
+    t0 = Clock::now();
+    result.separationIterationsUsed = dungeon.separateRooms(config.pushStrength, config.maxSeparationIterations);
+    result.timings.separateMs = elapsedMs(t0, Clock::now());
+
+    t0 = Clock::now();
     dungeon.filterMainRooms(config.minMainWidth, config.minMainHeight);
+    result.timings.filterMs = elapsedMs(t0, Clock::now());
 
     if (dungeon.getMainRooms().empty()) {
         result.valid = false;
         result.reason = "No rooms passed main-room size filter";
+        result.timings.totalMs = elapsedMs(tTotalStart, Clock::now());
         return result;
     }
 
+    t0 = Clock::now();
     dungeon.buildMST();
-    dungeon.packAlongMST(config.minSharedEdge, config.slideStep);
-    dungeon.finalizeGraph();
+    result.timings.delaunayMstMs = elapsedMs(t0, Clock::now());
+
+    t0 = Clock::now();
+    dungeon.packAlongMST(config.minSharedEdge, config.slideStep, config.integerSnapPacking);
+    result.timings.packMs = elapsedMs(t0, Clock::now());
+
+    t0 = Clock::now();
+    dungeon.finalizeGraph(config.loopEdgeRatio);
+    result.timings.finalizeMs = elapsedMs(t0, Clock::now());
 
     result.rooms = dungeon.getMainRooms();
     result.edges = dungeon.getEdges();
     result.rootRoomId = dungeon.getRootRoomId();
+    result.startRoomId = dungeon.getStartRoomId();
+    result.exitRoomId = dungeon.getExitRoomId();
+    for (const auto& e : result.edges) {
+        if (e.isLoop) ++result.loopEdgeCount;
+    }
 
+    t0 = Clock::now();
     rasterize(
         result.rooms,
         result.edges,
         config.padding,
         config.doorWidth,
+        config.corridorWidth,
+        config.generateInteriorPlatforms,
+        actualSeed,
         result.charMatrix,
         result.meta,
-        result.levelData
+        result.levelData,
+        result.interiorPlatforms,
+        result.doorwayCenters,
+        result.corridorCount
     );
+    result.timings.rasterizeMs = elapsedMs(t0, Clock::now());
+    result.timings.totalMs = elapsedMs(tTotalStart, Clock::now());
 
     result.valid = true;
     result.reason = "OK";

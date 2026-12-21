@@ -287,6 +287,25 @@ func _run_tests() -> void:
 		"DungeonPreview TileMapLayer rendered dungeon walls & doorways")
 	dungeon_scene.queue_free()
 
+	# 12. Verify Playable Dungeon Mode (Option A)
+	var dm_scene := (load("res://Scenes/DungeonMode.tscn") as PackedScene).instantiate()
+	root.add_child(dm_scene)
+	await process_frame
+	await process_frame
+	var dm_player := dm_scene.get("player_node") as Node
+	var dm_door := dm_scene.get("door_node") as Node
+	var dm_enemies: Array = dm_scene.get("_active_enemies") as Array
+	_assert(dm_player != null and dm_door != null, "DungeonMode spawned playable Knight and Exit AncientDoor")
+	_assert(dm_enemies.size() > 0, "DungeonMode spawned combat room enemies (%d)" % dm_enemies.size())
+	var dm_init_count := dm_enemies.size()
+	(dm_enemies[0] as Node).call("kill")
+	await process_frame
+	dm_scene.call("restart_floor")
+	await process_frame
+	_assert((dm_scene.get("_active_enemies") as Array).size() == dm_init_count,
+		"DungeonMode floor restart restored all %d enemies" % dm_init_count)
+	dm_scene.queue_free()
+
 	GameManager.current_difficulty = "BEGINNER"
 	main_scene.queue_free()
 	host.queue_free()

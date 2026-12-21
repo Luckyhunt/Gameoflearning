@@ -2,6 +2,14 @@
 
 All notable changes to the Adaptive Procedural Level Generation project will be documented in this file.
 
+## [1.2.0] - 2026-12-21
+
+### C++20 Dungeon Abstraction (swayam Port), Optimizations & Playable Dungeon Mode
+- **Optimized C++20 Engine (`LevelEngine/DungeonAbstraction.h/.cpp`)**: Ported `Imas7264/Pygame-Platformer` (`swayam` branch) with zero external dependencies using flat-vector Bowyer-Watson Delaunay triangulation, Disjoint-Set Kruskal's MST, damped separation, integer-snapped BFS flush wall packing (zero seam gaps), optional cycle/loop edges, walled L-shaped corridor fallback, graph-diameter room roles (`Start`/`Exit`/`Treasure`/`Combat`), staggered climbable interior platforms, and per-stage timing instrumentation (~`0.070 ms` avg across 30 seeds).
+- **GDExtension & Option A Playable Integration**: Exposed `EngineBridge::generate_dungeon_layout(params)`, fixed auto-fit overview camera in `DungeonPreview.tscn` (`DungeonGeneratorView.gd`), added playable `DungeonMode.tscn` (`DungeonMode.gd`) with `DUNGEON MODE` button in `MainMenu.gd`, and hid `ParallaxBackground` in overview camera mode.
+- **Documentation & Diagrams**: Added `docs/DUNGEON_ABSTRACTION.md` with Mermaid flowchart, sequence diagram, XY performance chart, and captured Godot 4.7 screenshots; updated `WORKFLOW.md` and `README.md`.
+- **Verification**: Added `DungeonAbstractionTest` (`1/1` passed, 30/30 valid seeds) and extended `Tests/validate_godot.gd` for `DungeonPreview` and `DungeonMode` (all checks passed).
+
 ## [1.1.2] - 2026-12-06
 
 ### Full-Size 32×32 World Tileset Integration

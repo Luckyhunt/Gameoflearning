@@ -33,6 +33,7 @@ signal quit_pressed
 @onready var background_panel: Panel = $Background
 
 var _btn_continue: Button = null
+var _btn_dungeon: Button = null
 var _buttons: Array[Button] = []
 var _current_button_index: int = 0
 
@@ -54,8 +55,8 @@ var _slime_frame: int = 0
 
 func _ready() -> void:
 	var sm := get_node_or_null("/root/SettingsManager")
+	var vbox := $CenterContainer/VBoxContainer as VBoxContainer
 	if sm and sm.has_method("has_saved_progress") and sm.call("has_saved_progress"):
-		var vbox := $CenterContainer/VBoxContainer as VBoxContainer
 		_btn_continue = Button.new()
 		_btn_continue.name = "BtnContinue"
 		_btn_continue.custom_minimum_size = Vector2(360, 44)
@@ -69,10 +70,17 @@ func _ready() -> void:
 			_difficulty_idx = idx
 			GameManagerScript.current_difficulty = saved_diff
 
+	_btn_dungeon = Button.new()
+	_btn_dungeon.name = "BtnDungeonMode"
+	_btn_dungeon.text = "DUNGEON MODE"
+	_btn_dungeon.custom_minimum_size = Vector2(360, 44)
+	vbox.add_child(_btn_dungeon)
+	vbox.move_child(_btn_dungeon, btn_play.get_index() + 1)
+
 	_buttons = []
 	if _btn_continue:
 		_buttons.append(_btn_continue)
-	_buttons.append_array([btn_play, btn_difficulty, btn_settings, btn_statistics, btn_credits, btn_quit])
+	_buttons.append_array([btn_play, _btn_dungeon, btn_difficulty, btn_settings, btn_statistics, btn_credits, btn_quit])
 
 	_create_info_popup()
 	_setup_game_entrance_visuals()
@@ -463,6 +471,9 @@ func _on_button_pressed(index: int) -> void:
 		GameManagerScript.current_difficulty = _difficulties[_difficulty_idx]
 		emit_signal("play_pressed")
 		get_tree().change_scene_to_file("res://Scenes/Main.tscn")
+	elif btn == _btn_dungeon:
+		emit_signal("play_pressed")
+		get_tree().change_scene_to_file("res://Scenes/DungeonMode.tscn")
 	elif btn == btn_play:
 		if sm:
 			sm.set("resume_requested", false)
