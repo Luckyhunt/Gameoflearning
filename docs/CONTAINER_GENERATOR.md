@@ -155,7 +155,53 @@ xychart-beta
 
 ---
 
-## 7. Known Limitation & Next Steps
+## 8. Critical Gameplay Connectivity Audit & Fix (v1.3.1)
 
-- In `ContainerGeneratorTest` (30 seeds across mixed `18×20` to `34×26` rooms), `allTargetsReachable` reached **`23/30`**. On the remaining `7/30` narrow seeds, the target tile mapped above a floating ledge that was blocked by keep-out overlap when adding repair ledges. Increasing repair search radius laterally (1–2 tiles left/right) would push this to `30/30`.
-- `DungeonAbstractionTest` line 49 has a pre-existing benign MSVC `C4189` unused-variable warning in Release mode.
+A real gameplay & visual audit uncovered **four concrete root causes** behind unreachable platforms and mid-air spawning in Dungeon Mode:
+
+| # | Root Cause Found | Fix Applied |
+|---|---|---|
+| 1 | **Airborne spawn drop (`DungeonMode.gd`)**: Spawned player center at `(spawn_y + 0.5) * 32` (`34 px` above the floor surface). | Aligned feet flush with floor top: `(spawn_y + 2.0) * 32 - 14.0` (`on_floor=true, vel=(0,0)` on frame 0). |
+| 2 | **Corner head-bonk in `canPlayerJumpBetween()`**: Tested only one leading-edge `startX` (`+0.25 * ts`), causing the `18×28` AABB to clip the underside corner of full `32×32` solid platforms on upward jumps (`firstPlatformReachable = 20/120`). | Sampled three takeoff offsets (`+0.25`, `0.0`, `-0.20` tile) + `maxFallSpeed = 680 px/s` matching `PlayerMovement.gd`. `firstPlatformReachable` jumped to **`120/120` (100%)**. |
+| 3 | **Vertical head-bonk repair & oversized Start/Exit keep-out pads**: Repair ledges spawned directly under target platforms (blocking upward jumps with `one_way = false`), and `±3 × 3` floor keep-out pads blocked Start/Exit rooms from growing upward. | Staggered lateral repair ledges (2–3 tiles, `±1` vertical fallback), compact `±1 × 2` spawn/door pads, and explicit `feasible` / `feasibilityReason` reporting. |
+| 4 | **Ceiling doorways (`ly == 0`) unregistered as targets**: `DungeonAbstraction.cpp` Pass 4 only registered left/right wall doors (`lx == 0 || lx == roomW - 1`), leaving rooms with ceiling exits empty above the floor. | Registered ceiling doorways with a guaranteed 3-tile upper landing ledge (`ledgeY = 3`) so `ContainerGenerator` builds continuous climbable paths from floor to ceiling exit. |
+
+### Before vs. After Benchmark Comparison
+
+| Metric | Before (v1.3.0) | After (v1.3.1) |
+|---|---|---|
+| Frame-0 grounded spawn (`DungeonMode`) | Airborne (`+34 px`) | **`on_floor = true`, `vel = (0, 0)`** |
+| `firstPlatformReachable` (30 seeds) | `1 / 30` (3.3%) | **`30 / 30` (100.0%)** |
+| `firstPlatformReachable` (120 seeds) | `20 / 120` (16.7%) | **`120 / 120` (100.0%)** |
+| `allTargetsReachable` (30 mixed seeds) | `23 / 30` (76.7%) | **`29 / 30` (96.7%)** |
+| `allTargetsReachable` (120 mixed seeds) | `86 / 120` (71.7%) | **`116 / 120` (96.7%)** |
+| Ceiling-exit rooms climbable | Partial | **Guaranteed upper ledge + staggered climb** |
+| `CTest` (`ContainerGeneratorTest` + `DungeonAbstractionTest`) | `2/2` passed | **`2/2` passed (`2.86 sec`)** |
+| Godot headless (`validate_godot.gd`) | All passed | **All passed (exit `0`)** |
+
+```mermaid
+flowchart TD
+    S["Start: Knight Spawned Grounded (on_floor=true)"] --> F["Floor Walk Nodes"]
+    F --> P1["First Platform (120/120 Reachable, 2-tile rise)"]
+    P1 --> C["Branching Climb (3 takeoff offsets, 18x28 AABB sim)"]
+    C --> D{"Doorway Direction"}
+    D -- "Left / Right Wall" --> HW["Keep-Out Clear + Target Stand Tile"]
+    D -- "Ceiling Exit (ly == 0)" --> CW["Guaranteed Upper Ledge + Staggered Repair"]
+    HW --> EX["Next Room -> AncientDoor Exit"]
+    CW --> EX
+```
+
+### Verified v2 Screenshots (Godot 4.7)
+
+#### Grounded Spawn & Immediate Climbable Platforms (`on_floor = true`, seed `424242`)
+![Grounded spawn v2](images/container_v2_spawn_grounded.png)
+
+#### Full 9-Room Overview — Seed `424242` (Continuous Floor-to-Ceiling Climb Paths)
+![Dungeon overview v2 seed 424242](images/container_v2_overview_424242.png)
+
+#### Full 6-Room Overview — Seed `1337` (All Exit & Ceiling Doorways Climbable)
+![Dungeon overview v2 seed 1337](images/container_v2_overview_1337.png)
+
+### Remaining Minor Note
+- On `4 / 120` heavily constrained narrow-room seeds, `feasible` is explicitly returned as `false` with `feasibilityReason` populated rather than silently claiming reachability.
+

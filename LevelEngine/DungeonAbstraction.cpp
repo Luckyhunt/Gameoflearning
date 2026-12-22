@@ -1023,22 +1023,39 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
                 keepOut.y1 = std::min(roomH - 1, ly + doorPadY);
                 cfg.keepOutRects.push_back(keepOut);
 
-                // Register standable interior tile adjacent to horizontal wall doors as target
+                // Register standable interior tile adjacent to ANY doorway (left, right, ceiling, or floor)
                 if (lx == 0 || lx == roomW - 1) {
                     const int32 tx = (lx == 0) ? 1 : (roomW - 2);
                     const int32 ty = std::clamp(ly, 1, roomH - 2);
                     cfg.targetPositions.push_back(Vec2i(tx, ty));
+                } else if (ly == 0) {
+                    // Ceiling exit doorway: guarantee a climbable upper ledge just below the opening
+                    const int32 tx = std::clamp(lx, 2, roomW - 3);
+                    const int32 ledgeY = std::min(roomH - 3, 3);
+                    const int32 ledgeStart = std::clamp(tx - 1, 1, roomW - 4);
+                    for (int32 c = ledgeStart; c < ledgeStart + 3; ++c) {
+                        if (c >= 1 && c <= roomW - 2 && cfg.baseGrid[static_cast<size_t>(ledgeY)][static_cast<size_t>(c)] == ' ') {
+                            cfg.baseGrid[static_cast<size_t>(ledgeY)][static_cast<size_t>(c)] = '#';
+                            if (inBounds(roomOriginR + ledgeY, roomOriginC + c)) {
+                                outLevelData.tiles[static_cast<size_t>(roomOriginR + ledgeY)][static_cast<size_t>(roomOriginC + c)] = TileType::Platform;
+                                outCharMatrix[static_cast<size_t>(roomOriginR + ledgeY)][static_cast<size_t>(roomOriginC + c)] = '=';
+                            }
+                        }
+                    }
+                    outPlatforms.push_back({ roomOriginC + ledgeStart, roomOriginR + ledgeY, 3, b.id });
+                    cfg.targetPositions.push_back(Vec2i(ledgeStart + 1, ledgeY - 1));
                 }
             }
 
-            // Protect Start spawn and Exit AncientDoor floor zones
+            // Protect Start spawn and Exit AncientDoor with compact center clearance
+            // (wide enough for the Knight/Door, compact enough that platforms branch upward freely)
             if (i == startRoomIdx || i == exitRoomIdx) {
                 const int32 localCenterX = roomW / 2;
                 const int32 localFloorY  = roomH - 2;
                 ContainerRect pad;
-                pad.x0 = std::max(1, localCenterX - 3);
-                pad.x1 = std::min(roomW - 2, localCenterX + 3);
-                pad.y0 = std::max(1, localFloorY - 3);
+                pad.x0 = std::max(1, localCenterX - 1);
+                pad.x1 = std::min(roomW - 2, localCenterX + 1);
+                pad.y0 = std::max(1, localFloorY - 2);
                 pad.y1 = roomH - 2;
                 cfg.keepOutRects.push_back(pad);
                 cfg.spawnPos = Vec2i(localCenterX, localFloorY);

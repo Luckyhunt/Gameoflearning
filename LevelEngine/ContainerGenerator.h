@@ -31,13 +31,15 @@
 namespace APLG {
 
 // Actual Godot gameplay physics & player collider constants
+// Verified against Scenes/Player.tscn & Scripts/PlayerMovement.gd
 struct ContainerPhysicsConfig {
     float32 tileSize     = 32.0f;
-    float32 moveSpeed    = 180.0f;   // px/s (Godot Player.gd move_speed)
-    float32 jumpVelocity = -420.0f;  // px/s (Godot Player.gd jump_velocity)
-    float32 gravity      = 800.0f;   // px/s^2 (Godot Player.gd gravity)
-    float32 playerWidth  = 18.0f;    // px (Player collider width)
-    float32 playerHeight = 28.0f;    // px (Player collider height)
+    float32 moveSpeed    = 180.0f;   // px/s (PlayerMovement.gd move_speed)
+    float32 jumpVelocity = -420.0f;  // px/s (PlayerMovement.gd jump_velocity)
+    float32 gravity      = 800.0f;   // px/s^2 (PlayerMovement.gd gravity)
+    float32 maxFallSpeed = 680.0f;   // px/s (PlayerMovement.gd max_fall_speed)
+    float32 playerWidth  = 18.0f;    // px (Player.tscn CollisionShape2D)
+    float32 playerHeight = 28.0f;    // px (Player.tscn CollisionShape2D)
     float32 simDt        = 1.0f / 60.0f; // 60 Hz physics tick
     float32 maxSimTime   = 1.8f;     // Max jump arc simulation window (s)
 
@@ -209,10 +211,14 @@ struct ContainerResult {
     int32 jumpEdgesRejectedByPhysics = 0;
     int32 edgesPruned = 0;
     int32 reachableNodeCount = 0;
+    int32 reachablePlatformCount = 0;
     int32 totalTargets = 0;
     int32 reachableTargets = 0;
     int32 repairPlatformsAdded = 0;
+    bool  firstPlatformReachable = false;
     bool  allTargetsReachable = true;
+    bool  feasible = true;
+    std::string feasibilityReason;
     uint32 seedUsed = 0;
 };
 

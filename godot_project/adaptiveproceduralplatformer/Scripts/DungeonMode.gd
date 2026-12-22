@@ -121,9 +121,10 @@ func _generate_floor(floor_num: int, override_seed: int = 0) -> Dictionary:
 	_renderer.call("set_biome_config", biomes, is_mixed)
 	_renderer.call("render", _last_dungeon)
 
+	# Spawn Knight grounded flush on top of the Start room floor (collider height=28 -> half=14)
 	_spawn_world = Vector2(
 		(float(_last_dungeon.get("spawn_x", 2)) + 0.5) * TILE_SIZE,
-		(float(_last_dungeon.get("spawn_y", 2)) + 0.5) * TILE_SIZE
+		(float(_last_dungeon.get("spawn_y", 2)) + 2.0) * TILE_SIZE - 14.0
 	)
 	_spawn_or_reset_player()
 	_spawn_exit_door()

@@ -437,66 +437,72 @@ bool ContainerGenerator::canPlayerJumpBetween(Vec2i fromStandTile,
     const float32 targetMinX = static_cast<float32>(toStandTile.x) * ts;
     const float32 targetMaxX = static_cast<float32>(toStandTile.x + 1) * ts;
 
-    // Start closer to the leading edge of the source tile for realistic player jumps
-    const float32 startX = static_cast<float32>(fromStandTile.x) * ts + ts * 0.5f +
-                           static_cast<float32>(dir) * (ts * 0.25f);
-
-    // Reject if starting posture itself is blocked
-    if (aabbHitsSolid(grid, startX, startY, halfW, halfH, ts)) {
-        return false;
-    }
+    // Start positions along the source tile (back, center, leading edge) so a player
+    // jumping upward onto a full 32x32 solid platform can avoid clipping its underside corner.
+    const float32 startOffsets[] = {
+        static_cast<float32>(dir) * (ts * 0.25f),
+        0.0f,
+        static_cast<float32>(-dir) * (ts * 0.20f)
+    };
+    const int32 offsetCount = (dir == 0) ? 1 : 3;
 
     // Test a small fan of horizontal speed fractions (handles vertical/short hops cleanly)
     const float32 speedFractions[] = { 1.0f, 0.72f, 0.45f, 0.20f };
     const int32 maxSteps = static_cast<int32>(std::ceil(physics.maxSimTime / dt));
 
-    for (float32 frac : speedFractions) {
-        float32 vx = static_cast<float32>(dir) * physics.moveSpeed * frac;
-        if (dir == 0) {
-            // Straight-up jump / slight horizontal nudge not needed unless moving off edge
-            vx = 0.0f;
+    for (int32 oi = 0; oi < offsetCount; ++oi) {
+        const float32 startX = static_cast<float32>(fromStandTile.x) * ts + ts * 0.5f + startOffsets[oi];
+        if (aabbHitsSolid(grid, startX, startY, halfW, halfH, ts)) {
+            continue;
         }
-        float32 x = startX;
-        float32 y = startY;
-        float32 vy = physics.jumpVelocity;
 
-        for (int32 step = 0; step < maxSteps; ++step) {
-            vy += physics.gravity * dt;
-
-            // Horizontal substep
-            const float32 nextX = x + vx * dt;
-            if (aabbHitsSolid(grid, nextX, y, halfW, halfH, ts)) {
-                // Blocked horizontally by a wall or platform side
-                break;
+        for (float32 frac : speedFractions) {
+            float32 vx = static_cast<float32>(dir) * physics.moveSpeed * frac;
+            if (dir == 0) {
+                vx = 0.0f;
             }
-            x = nextX;
+            float32 x = startX;
+            float32 y = startY;
+            float32 vy = physics.jumpVelocity;
 
-            // Vertical substep
-            const float32 nextY = y + vy * dt;
-            if (vy < 0.0f) {
-                if (aabbHitsSolid(grid, x, nextY, halfW, halfH, ts)) {
-                    // Hit solid ceiling/platform underside (one_way = false)
-                    vy = 0.0f;
-                    continue;
-                }
-                y = nextY;
-            } else {
-                if (aabbHitsSolid(grid, x, nextY, halfW, halfH, ts)) {
-                    // Landed on top of something — check if it matches target tile
-                    const float32 feetY = nextY + halfH;
-                    if (std::abs(feetY - targetFloorY) <= ts * 0.65f &&
-                        x + halfW >= targetMinX + 2.0f &&
-                        x - halfW <= targetMaxX - 2.0f) {
-                        return true;
-                    }
+            for (int32 step = 0; step < maxSteps; ++step) {
+                vy = std::min(vy + physics.gravity * dt, physics.maxFallSpeed);
+
+                // Horizontal substep
+                const float32 nextX = x + vx * dt;
+                if (aabbHitsSolid(grid, nextX, y, halfW, halfH, ts)) {
+                    // Blocked horizontally by a wall or platform side
                     break;
                 }
-                y = nextY;
-            }
+                x = nextX;
 
-            // Bail if fallen well below target floor
-            if (y - halfH > targetFloorY + ts) {
-                break;
+                // Vertical substep
+                const float32 nextY = y + vy * dt;
+                if (vy < 0.0f) {
+                    if (aabbHitsSolid(grid, x, nextY, halfW, halfH, ts)) {
+                        // Hit solid ceiling/platform underside (one_way = false)
+                        vy = 0.0f;
+                        continue;
+                    }
+                    y = nextY;
+                } else {
+                    if (aabbHitsSolid(grid, x, nextY, halfW, halfH, ts)) {
+                        // Landed on top of something — check if it matches target tile
+                        const float32 feetY = nextY + halfH;
+                        if (std::abs(feetY - targetFloorY) <= ts * 0.65f &&
+                            x + halfW >= targetMinX + 2.0f &&
+                            x - halfW <= targetMaxX - 2.0f) {
+                            return true;
+                        }
+                        break;
+                    }
+                    y = nextY;
+                }
+
+                // Bail if fallen well below target floor
+                if (y - halfH > targetFloorY + ts) {
+                    break;
+                }
             }
         }
     }
@@ -770,28 +776,30 @@ ContainerResult ContainerGenerator::populateContainer(const ContainerConfig& con
         res.playerPos = Vec2i(w / 2, h - 2);
     }
 
-    // Pick seed platform(s) within single-jump height (2..3 tiles) above the bottom floor
-    const int32 seedY = std::max(2, h - 4);
+    // Pick seed platform(s) within comfortable 2-tile jump height above the bottom floor
+    const int32 seedRows[] = { std::max(2, h - 3), std::max(2, h - 4) };
     const int32 seedLen = std::clamp(std::max(3, minLen), minLen, maxLen);
     std::vector<int32> seedCandidatesX = { w / 2 - seedLen / 2, 2, w - 2 - seedLen, w / 3 };
-    for (int32 sx : seedCandidatesX) {
-        sx = std::clamp(sx, 1, w - 1 - seedLen);
-        if (validPlatform(sx, seedY, seedLen, res.platforms, config, res.grid)) {
-            paintPlatform(res.grid, sx, seedY, seedLen);
-            ContainerPlatform sp = storePlatform(sx, seedY, seedLen, config.boundX,
-                                                 config.boundYUpper, config.boundYLower,
-                                                 res.graph, true);
-            active.push_back(res.platforms.size());
-            res.platforms.push_back(sp);
-            if (startNodeIds.empty()) startNodeIds.push_back(sp.leftNode);
-            break;
+    for (int32 seedY : seedRows) {
+        for (int32 sx : seedCandidatesX) {
+            sx = std::clamp(sx, 1, w - 1 - seedLen);
+            if (validPlatform(sx, seedY, seedLen, res.platforms, config, res.grid)) {
+                paintPlatform(res.grid, sx, seedY, seedLen);
+                ContainerPlatform sp = storePlatform(sx, seedY, seedLen, config.boundX,
+                                                     config.boundYUpper, config.boundYLower,
+                                                     res.graph, true);
+                active.push_back(res.platforms.size());
+                res.platforms.push_back(sp);
+                if (startNodeIds.empty()) startNodeIds.push_back(sp.leftNode);
+                break;
+            }
         }
+        if (!res.platforms.empty()) break;
     }
 
-    // Fallback: if seedY was blocked by a doorway keep-out, try one row higher/lower
+    // Fallback: if preferred seedRows were blocked by a doorway keep-out, scan nearby rows
     if (res.platforms.empty()) {
-        for (int32 dy : { -1, 1, -2 }) {
-            const int32 ty = seedY + dy;
+        for (int32 ty : { h - 3, h - 4, h - 5 }) {
             for (int32 tx = 2; tx <= w - 2 - seedLen; ++tx) {
                 if (validPlatform(tx, ty, seedLen, res.platforms, config, res.grid)) {
                     paintPlatform(res.grid, tx, ty, seedLen);
@@ -981,6 +989,15 @@ ContainerResult ContainerGenerator::populateContainer(const ContainerConfig& con
     auto evaluateConnectivity = [&]() {
         const auto reachable = res.graph.bfsReachable(startNodeIds);
         res.reachableNodeCount = static_cast<int32>(std::count(reachable.begin(), reachable.end(), true));
+        res.reachablePlatformCount = 0;
+        for (const auto& p : res.platforms) {
+            const bool lp = p.leftNode >= 0 && p.leftNode < static_cast<int32>(reachable.size()) &&
+                            reachable[static_cast<size_t>(p.leftNode)];
+            const bool rp = p.rightNode >= 0 && p.rightNode < static_cast<int32>(reachable.size()) &&
+                            reachable[static_cast<size_t>(p.rightNode)];
+            if (lp || rp) ++res.reachablePlatformCount;
+        }
+        res.firstPlatformReachable = (res.reachablePlatformCount > 0);
         res.totalTargets = static_cast<int32>(config.targetPositions.size());
         res.reachableTargets = 0;
         for (const auto& rawT : config.targetPositions) {
@@ -998,33 +1015,75 @@ ContainerResult ContainerGenerator::populateContainer(const ContainerConfig& con
 
     if (config.repairUnreachableTargets && !res.allTargetsReachable) {
         const int32 maxRiseTiles = std::max(2, static_cast<int32>(std::floor(config.physics.maxJumpHeightTiles())));
+
+        auto tryPlaceRepairLedge = [&](int32 lx, int32 ly, int32 rLen) -> bool {
+            if (lx < 1 || lx + rLen > w - 1 || ly < 2 || ly > h - 2) return false;
+            for (const auto& kr : config.keepOutRects) {
+                if (kr.overlapsSpan(lx, ly, rLen)) return false;
+            }
+            for (int32 i = 0; i < rLen; ++i) {
+                if (isSolidCell(res.grid, lx + i, ly) || isSolidCell(res.grid, lx + i, ly - 1)) {
+                    return false;
+                }
+            }
+            paintPlatform(res.grid, lx, ly, rLen);
+            ContainerPlatform rp = storePlatform(lx, ly, rLen, config.boundX,
+                                                 config.boundYUpper, config.boundYLower,
+                                                 res.graph, true);
+            res.platforms.push_back(rp);
+            ++res.repairPlatformsAdded;
+            return true;
+        };
+
         for (const auto& rawT : config.targetPositions) {
             const Vec2i t = resolveTargetPos(rawT);
             const int32 tid = res.graph.getNodeIdByPos(t);
             if (tid != -1 && reachable[static_cast<size_t>(tid)]) continue;
 
-            // Place stepping ledges every maxRiseTiles-1 below the target toward the floor
-            int32 curY = t.y + 1;
-            while (curY < h - 2) {
-                const int32 lx = std::clamp(t.x - 1, 1, w - 4);
-                const int32 ly = std::clamp(curY, 2, h - 2);
-                const int32 rLen = std::min(3, w - 1 - lx);
-                bool canPaint = true;
-                for (int32 i = 0; i < rLen; ++i) {
-                    if (isSolidCell(res.grid, lx + i, ly) || isSolidCell(res.grid, lx + i, ly - 1)) {
-                        canPaint = false;
-                        break;
+            // Place staggered stepping ledges descending toward the floor.
+            // Alternate lateral offset so ledges never create a solid ceiling
+            // directly underneath the target platform (one_way = false).
+            int32 curY = t.y + 3;
+            int32 stepIdx = 0;
+            const int32 preferDir = (t.x < w / 2) ? 1 : -1;
+            const int32 lateralOffsets[] = { 3, 4, 2, 5, 1, 6, 0 };
+            while (curY <= h - 2) {
+                bool placed = false;
+                // Prefer smaller 2-tile stepping ledges when narrow or near keep-outs
+                const int32 lengthsToTry[] = { 2, 3 };
+                for (int32 rLen : lengthsToTry) {
+                    for (int32 mag : lateralOffsets) {
+                        const int32 sign = (stepIdx % 2 == 0) ? preferDir : -preferDir;
+                        const int32 candidatesX[] = {
+                            t.x + sign * mag,
+                            t.x - sign * mag
+                        };
+                        for (int32 cx : candidatesX) {
+                            const int32 lx = std::clamp(cx, 1, w - 1 - rLen);
+                            if (tryPlaceRepairLedge(lx, curY, rLen)) {
+                                placed = true;
+                                break;
+                            }
+                        }
+                        if (placed) break;
+                    }
+                    if (placed) break;
+                }
+                if (!placed) {
+                    // Try +/- 1 vertical adjustment before moving to the next tier
+                    for (int32 dy : { -1, 1 }) {
+                        for (int32 mag : lateralOffsets) {
+                            const int32 lx = std::clamp(t.x + preferDir * mag, 1, w - 3);
+                            if (tryPlaceRepairLedge(lx, curY + dy, 2)) {
+                                placed = true;
+                                break;
+                            }
+                        }
+                        if (placed) break;
                     }
                 }
-                if (canPaint) {
-                    paintPlatform(res.grid, lx, ly, rLen);
-                    ContainerPlatform rp = storePlatform(lx, ly, rLen, config.boundX,
-                                                         config.boundYUpper, config.boundYLower,
-                                                         res.graph, true);
-                    res.platforms.push_back(rp);
-                    ++res.repairPlatformsAdded;
-                }
                 curY += std::max(2, maxRiseTiles - 1);
+                ++stepIdx;
             }
         }
 
@@ -1032,6 +1091,17 @@ ContainerResult ContainerGenerator::populateContainer(const ContainerConfig& con
             rebuildNavEdges();
             reachable = evaluateConnectivity();
         }
+    }
+
+    // Explicit feasibility report so callers never mistake an infeasible room for success
+    res.feasible = true;
+    res.feasibilityReason.clear();
+    if (!res.allTargetsReachable) {
+        res.feasible = false;
+        res.feasibilityReason = "Unreachable target after staggered physics-aware repair (narrow keep-out or solid occlusion)";
+    } else if (!res.platforms.empty() && !res.firstPlatformReachable) {
+        res.feasible = false;
+        res.feasibilityReason = "Generated platforms are disconnected from floor/spawn";
     }
 
     return res;
