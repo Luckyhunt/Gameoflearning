@@ -376,5 +376,16 @@ else()
         set_target_properties(DungeonAbstractionTest PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
     endif()
     add_test(NAME DungeonAbstractionTest COMMAND DungeonAbstractionTest)
+
+    add_executable(ContainerGeneratorTest
+        LevelEngine/ContainerGeneratorTest.cpp
+    )
+    target_link_libraries(ContainerGeneratorTest
+        AdaptiveProceduralLevelGeneration
+    )
+    if(WIN32)
+        set_target_properties(ContainerGeneratorTest PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    endif()
+    add_test(NAME ContainerGeneratorTest COMMAND ContainerGeneratorTest)
 endif()
 

@@ -28,6 +28,7 @@ Detailed documentation is available in [`WORKFLOW.md`](./WORKFLOW.md) and the [`
 
 - [**Project Workflow & Architecture** (`WORKFLOW.md`)](./WORKFLOW.md): Authoritative overview of C++/Godot architecture, scale, physics, biome progression, UI/audio systems, and validation commands.
 - [**Dungeon Abstraction Guide** (`docs/DUNGEON_ABSTRACTION.md`)](./docs/DUNGEON_ABSTRACTION.md): Optimized C++20 `swayam`-branch dungeon generator, Mermaid pipeline diagrams, stage timing chart, playable Dungeon Mode, and screenshots.
+- [**Container Platform Generator Guide** (`docs/CONTAINER_GENERATOR.md`)](./docs/CONTAINER_GENERATOR.md): C++20 `sami`-branch `populate_container()` port (reference + physics-verified improved version), 11-issue fix matrix, navigation graph diagrams, benchmarks, and screenshots.
 - [**Build Guide** (`docs/BUILD.md`)](./docs/BUILD.md): Instructions for building C++ targets via CMake, Visual Studio 2022, `build.bat`, and running CTest automated test suites.
 - [**Standalone Application** (`docs/STANDALONE.md`)](./docs/STANDALONE.md): C++ standalone controls, Win32 rendering architecture, and real-time dashboard analytics.
 - [**Asset Mapping Guide** (`docs/ASSET_MAPPING.md`)](./docs/ASSET_MAPPING.md): Categorization and mapping of all Brackeys platformer assets across Standalone C++ and Godot 4.

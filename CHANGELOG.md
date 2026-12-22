@@ -2,6 +2,14 @@
 
 All notable changes to the Adaptive Procedural Level Generation project will be documented in this file.
 
+## [1.3.0] - 2026-12-22
+
+### C++20 Container Platform Generator (`sami` Port) & Dungeon Mode Pass 4 Integration
+- **Reference & Improved C++20 Module (`LevelEngine/ContainerGenerator.h/.cpp`)**: Ported `Imas7264/Pygame-Platformer` (`sami` branch, `project/src/level/container_generator.py`) with two separated APIs: `populateContainerReference()` (faithful Python equivalent with `7×9/6×8/5×7` ellipses) and `populateContainer()` (improved, configurable, physics-verified generator).
+- **Godot Physics Verification & Navigation Graph**: Replaced arbitrary ellipses with 60 Hz Godot physics trajectory simulation (`move_speed = 180`, `jump_velocity = -420`, `gravity = 800`, `18×28` solid AABB, max rise `3.45` tiles) and replaced Python `igraph` with a zero-dependency flat `ContainerNavGraph` ($O(1)$ lookup) + BFS connectivity check & repair ledges.
+- **Dungeon Mode Pass 4 Integration (`LevelEngine/DungeonAbstraction.cpp`)**: Replaced staggered horizontal ledges with `ContainerGenerator::populateContainer()`, preserving room boundaries, doorway openings (`keepOutRects`), spawn/exit clearance, and `Combat` room minimum platform lengths (`3`). Single-container `Main.tscn` remains untouched.
+- **Tests & Documentation**: Added `ContainerGeneratorTest` (CTest #15, 2/2 passed with `DungeonAbstractionTest`), verified Godot 4.7 headless suite (`validate_godot.gd`), captured 4 real Godot 4.7 screenshots, and added `docs/CONTAINER_GENERATOR.md`.
+
 ## [1.2.0] - 2026-12-21
 
 ### C++20 Dungeon Abstraction (swayam Port), Optimizations & Playable Dungeon Mode

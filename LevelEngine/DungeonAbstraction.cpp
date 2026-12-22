@@ -7,6 +7,7 @@
 // ============================================================
 
 #include "DungeonAbstraction.h"
+#include "ContainerGenerator.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -963,56 +964,102 @@ void DungeonAbstraction::rasterize(const std::vector<DungeonRoom>& rooms,
         }
     }
 
-    // PASS 4: Optional playable interior platforms for 2D platformer traversal
+    // PASS 4: Playable interior platforms via physics-verified ContainerGenerator
+    // (C++20 port of Pygame-Platformer sami branch container_generator.py)
     if (generateInteriorPlatforms) {
-        std::mt19937 rng(seedVal ^ 0x9E3779B9u);
+        // Locate Start / Exit room centers early so we can protect spawn & AncientDoor clearance
+        size_t startRoomIdx = 0;
+        size_t exitRoomIdx = snapped.size() - 1;
+        for (size_t i = 0; i < snapped.size(); ++i) {
+            if (snapped[i].role == DungeonRoomRole::Start) startRoomIdx = i;
+            if (snapped[i].role == DungeonRoomRole::Exit) exitRoomIdx = i;
+        }
+
         for (size_t i = 0; i < snapped.size(); ++i) {
             const SnappedBox& b = snapped[i];
-            const int32 cStart = (b.x0 - minX) + 1;
-            const int32 cEnd   = (b.x1 - minX) - 1;
-            const int32 rStart = (b.y0 - minY) + 1;
-            const int32 rEnd   = (b.y1 - minY) - 1;
-            const int32 innerW = cEnd - cStart + 1;
-            const int32 innerH = rEnd - rStart + 1;
+            const int32 roomOriginC = b.x0 - minX;
+            const int32 roomOriginR = b.y0 - minY;
+            const int32 roomW = (b.x1 - b.x0) + 1;
+            const int32 roomH = (b.y1 - b.y0) + 1;
+            const int32 innerW = roomW - 2;
+            const int32 innerH = roomH - 2;
             if (innerW < 8 || innerH < 8) continue;
 
-            // Place staggered climbable horizontal ledges every 3 rows (max jump rise in Godot is ~3.4 tiles)
-            int32 rowCursor = rEnd - 3;
-            bool leftSide = (i % 2 == 0);
-            std::uniform_int_distribution<int32> lenDist(
-                std::max(4, innerW / 4),
-                std::max(5, innerW / 2)
-            );
-            while (rowCursor >= rStart + 4) {
-                const int32 plen = std::min(innerW - 4, lenDist(rng));
-                const int32 px = leftSide ? (cStart + 1) : (cEnd - plen);
-                for (int32 c = px; c < px + plen; ++c) {
-                    if (inBounds(rowCursor, c) &&
-                        outLevelData.tiles[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] == TileType::Empty) {
-                        outLevelData.tiles[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] = TileType::Platform;
-                        outCharMatrix[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] = '=';
+            ContainerConfig cfg;
+            cfg.width = roomW;
+            cfg.height = roomH;
+            cfg.boundX = 1;
+            cfg.boundYUpper = 3; // >= 2 empty tiles above full 32x32 solid platforms
+            cfg.boundYLower = 1;
+            cfg.minPlatformLength = (b.role == DungeonRoomRole::Combat) ? 3 : 2;
+            cfg.maxPlatformLength = std::max(cfg.minPlatformLength + 1, std::min(6, innerW / 3));
+            cfg.seedFromFloor = true;
+            cfg.repairUnreachableTargets = true;
+            cfg.seed = (seedVal ^ 0x9E3779B9u) + static_cast<uint32>(b.id * 7919 + static_cast<int32>(i) * 131);
+
+            // Copy actual rasterized room tiles (preserves carved doorway openings!)
+            cfg.baseGrid.assign(static_cast<size_t>(roomH), std::string(static_cast<size_t>(roomW), ' '));
+            for (int32 lr = 0; lr < roomH; ++lr) {
+                for (int32 lc = 0; lc < roomW; ++lc) {
+                    const int32 gr = roomOriginR + lr;
+                    const int32 gc = roomOriginC + lc;
+                    if (inBounds(gr, gc) &&
+                        outLevelData.tiles[static_cast<size_t>(gr)][static_cast<size_t>(gc)] != TileType::Empty) {
+                        cfg.baseGrid[static_cast<size_t>(lr)][static_cast<size_t>(lc)] = '#';
                     }
                 }
-                outPlatforms.push_back({ px, rowCursor, plen, b.id });
+            }
 
-                // Add a second stepping ledge on the opposite side for wider rooms
-                if (innerW >= 18) {
-                    const int32 plen2 = std::max(4, innerW / 4);
-                    const int32 px2 = leftSide ? (cEnd - plen2) : (cStart + 1);
-                    if (std::abs((px + plen / 2) - (px2 + plen2 / 2)) >= 6) {
-                        for (int32 c = px2; c < px2 + plen2; ++c) {
-                            if (inBounds(rowCursor, c) &&
-                                outLevelData.tiles[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] == TileType::Empty) {
-                                outLevelData.tiles[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] = TileType::Platform;
-                                outCharMatrix[static_cast<size_t>(rowCursor)][static_cast<size_t>(c)] = '=';
-                            }
-                        }
-                        outPlatforms.push_back({ px2, rowCursor, plen2, b.id });
+            // Protect every doorway carved into this room with keep-out clearance
+            const int32 doorPadX = std::max(2, halfDoor);
+            const int32 doorPadY = std::max(3, halfDoor);
+            for (const auto& dc : roomDoorCoords[i]) {
+                const int32 lx = dc.x - roomOriginC;
+                const int32 ly = dc.y - roomOriginR;
+                ContainerRect keepOut;
+                keepOut.x0 = std::max(0, lx - doorPadX);
+                keepOut.x1 = std::min(roomW - 1, lx + doorPadX);
+                keepOut.y0 = std::max(0, ly - doorPadY);
+                keepOut.y1 = std::min(roomH - 1, ly + doorPadY);
+                cfg.keepOutRects.push_back(keepOut);
+
+                // Register standable interior tile adjacent to horizontal wall doors as target
+                if (lx == 0 || lx == roomW - 1) {
+                    const int32 tx = (lx == 0) ? 1 : (roomW - 2);
+                    const int32 ty = std::clamp(ly, 1, roomH - 2);
+                    cfg.targetPositions.push_back(Vec2i(tx, ty));
+                }
+            }
+
+            // Protect Start spawn and Exit AncientDoor floor zones
+            if (i == startRoomIdx || i == exitRoomIdx) {
+                const int32 localCenterX = roomW / 2;
+                const int32 localFloorY  = roomH - 2;
+                ContainerRect pad;
+                pad.x0 = std::max(1, localCenterX - 3);
+                pad.x1 = std::min(roomW - 2, localCenterX + 3);
+                pad.y0 = std::max(1, localFloorY - 3);
+                pad.y1 = roomH - 2;
+                cfg.keepOutRects.push_back(pad);
+                cfg.spawnPos = Vec2i(localCenterX, localFloorY);
+            } else {
+                cfg.spawnPos = Vec2i(roomW / 2, roomH - 2);
+            }
+
+            const ContainerResult cres = ContainerGenerator::populateContainer(cfg);
+
+            for (const auto& p : cres.platforms) {
+                const int32 gr = roomOriginR + p.y;
+                const int32 gx = roomOriginC + p.x;
+                for (int32 c = 0; c < p.length; ++c) {
+                    const int32 gc = gx + c;
+                    if (inBounds(gr, gc) &&
+                        outLevelData.tiles[static_cast<size_t>(gr)][static_cast<size_t>(gc)] == TileType::Empty) {
+                        outLevelData.tiles[static_cast<size_t>(gr)][static_cast<size_t>(gc)] = TileType::Platform;
+                        outCharMatrix[static_cast<size_t>(gr)][static_cast<size_t>(gc)] = '=';
                     }
                 }
-
-                rowCursor -= 3;
-                leftSide = !leftSide;
+                outPlatforms.push_back({ gx, gr, p.length, b.id });
             }
         }
     }
