@@ -41,7 +41,7 @@ func setup(p_bridge: EngineBridge, p_layer: TileMapLayer, p_game_mgr: Node) -> v
 	_game_mgr = p_game_mgr
 
 	_renderer = _load_module("res://Scripts/LevelRenderer.gd")
-	_spawner = _load_module("res://Scripts/EntitySpawner.gd")
+	_spawner = _load_module("res://Scripts/NormalModeSpawner.gd")
 	(_renderer as Node).set("layer", layer)
 
 	layer.tile_set = (_renderer as Node).call("build_tileset") as TileSet
