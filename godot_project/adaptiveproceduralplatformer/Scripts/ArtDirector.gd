@@ -170,14 +170,16 @@ func configure_for_level(level_num: int, performance_score: float) -> Dictionary
 			_last_block_index = 0
 		elif block_index != _last_block_index:
 			_last_block_index = block_index
-			# Performance-driven biome transition every 5 levels cleared
-			match _last_single_biome:
-				BiomeId.GREEN:
-					_last_single_biome = BiomeId.LAVA if perf >= 0.58 else BiomeId.ICE
-				BiomeId.ICE:
-					_last_single_biome = BiomeId.LAVA if perf >= 0.58 else BiomeId.GREEN
-				BiomeId.LAVA:
-					_last_single_biome = BiomeId.ICE if perf >= 0.62 else BiomeId.GREEN
+			# Guarantee all 3 biomes (GREEN, ICE, LAVA) appear every 15-level cycle
+			# while letting performance choose the order of ICE vs LAVA.
+			var cycle_slot: int = block_index % 3
+			if cycle_slot == 0:
+				_last_single_biome = BiomeId.GREEN
+			elif cycle_slot == 1:
+				_last_single_biome = BiomeId.LAVA if perf >= 0.58 else BiomeId.ICE
+			else:
+				# Pick whichever of ICE / LAVA wasn't played in slot 1
+				_last_single_biome = BiomeId.ICE if _last_single_biome == BiomeId.LAVA else BiomeId.LAVA
 
 		_active_biomes = [_last_single_biome]
 		_biome_label = biome_name(_last_single_biome)

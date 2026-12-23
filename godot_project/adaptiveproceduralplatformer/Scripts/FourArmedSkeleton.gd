@@ -17,7 +17,7 @@ class_name FourArmedSkeleton
 signal enemy_killed(enemy_ref: Node)
 
 const GRAVITY: float = 800.0
-const JUMP_VELOCITY: float = -390.0
+const PLAYER_HALF_HEIGHT: float = 14.0
 
 enum State {
 	GUARD = 0,
@@ -34,16 +34,17 @@ enum State {
 
 var territory_rect: Rect2 = Rect2(0, 0, 1280, 720)
 var guard_pos: Vector2 = Vector2.ZERO
-var max_hp: int = 4
-var hp: int = 4
-var move_speed: float = 80.0
+@export var stomps_to_kill: int = 2
+var max_hp: int = 2
+var hp: int = 2
+var move_speed: float = 76.0
 var state: State = State.GUARD
 
 var _alive: bool = true
 var _dir: float = 1.0
 var _state_timer: float = 0.0
 var _attack_cooldown: float = 0.0
-var _jump_cooldown: float = 0.0
+var _stomp_cooldown: float = 0.0
 var _hit_applied: bool = false
 
 var _sprite: Sprite2D = null
@@ -72,8 +73,9 @@ func _setup_visuals() -> void:
 	_sprite = Sprite2D.new()
 	_sprite.name = "Sprite2D"
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2(1.45, 1.45)
-	_sprite.position = Vector2(0, -25.0)
+	# Bulky elite warlord scale matching chunky Knight/Slime art style
+	_sprite.scale = Vector2(0.90, 0.90)
+	_sprite.position = Vector2(0, -16.5)
 	add_child(_sprite)
 
 func _setup_collision() -> void:
@@ -82,20 +84,21 @@ func _setup_collision() -> void:
 
 	var cs := CollisionShape2D.new()
 	var box := RectangleShape2D.new()
-	box.size = Vector2(24, 38)
+	box.size = Vector2(22, 26)
 	cs.shape = box
-	cs.position = Vector2(0, -19)
+	cs.position = Vector2(0, -13.0)
 	cs.debug_color = Color(0, 0, 0, 0)
 	add_child(cs)
 
+	# Horizontal-only weapon hitbox — enabled ONLY during active frame (_anim_frame == 2)
 	_attack_area = Area2D.new()
 	_attack_area.collision_layer = 0
 	_attack_area.collision_mask = 1
 	_attack_shape = CollisionShape2D.new()
 	var abox := RectangleShape2D.new()
-	abox.size = Vector2(44, 28)
+	abox.size = Vector2(28, 12)
 	_attack_shape.shape = abox
-	_attack_shape.position = Vector2(26, -20)
+	_attack_shape.position = Vector2(20, -12.0)
 	_attack_shape.disabled = true
 	_attack_shape.debug_color = Color(0, 0, 0, 0)
 	_attack_area.add_child(_attack_shape)
@@ -163,16 +166,17 @@ func _physics_process(delta: float) -> void:
 
 	if _attack_cooldown > 0.0:
 		_attack_cooldown -= delta
-	if _jump_cooldown > 0.0:
-		_jump_cooldown -= delta
+	if _stomp_cooldown > 0.0:
+		_stomp_cooldown -= delta
 
 	var player := _get_player()
 	var in_territory := is_player_in_territory(player)
 
-	var active_attack := (state == State.DUAL_SLASH or state == State.SPEAR_THRUST)
+	# Horizontal-only hitbox active strictly on strike frame (_anim_frame == 2)
+	var active_attack := ((state == State.DUAL_SLASH or state == State.SPEAR_THRUST) and _anim_frame == 2)
 	if _attack_shape:
 		_attack_shape.disabled = not active_attack
-		_attack_shape.position = Vector2(_dir * (36.0 if state == State.SPEAR_THRUST else 26.0), -20)
+		_attack_shape.position = Vector2(_dir * (20.0 if state == State.SPEAR_THRUST else 16.0), -9.0)
 
 	match state:
 		State.GUARD:
@@ -203,10 +207,11 @@ func _physics_process(delta: float) -> void:
 				state = State.GUARD
 			else:
 				var dx := player.global_position.x - global_position.x
-				var dy := player.global_position.y - global_position.y
+				var dy := absf((player.global_position.y + PLAYER_HALF_HEIGHT) - global_position.y)
 				_dir = 1.0 if dx >= 0.0 else -1.0
 				var dist := absf(dx)
-				if dist <= 64.0 and absf(dy) <= 44.0 and _attack_cooldown <= 0.0:
+				# Horizontal-only attack eligibility — NEVER jump or swing vertically at players above
+				if dist <= 36.0 and dy <= 16.0 and _attack_cooldown <= 0.0:
 					state = State.TELEGRAPH
 					_state_timer = 0.38
 					_hit_applied = false
@@ -215,9 +220,6 @@ func _physics_process(delta: float) -> void:
 				else:
 					velocity.x = _dir * move_speed
 					_play_anim("run")
-					if is_on_floor() and _jump_cooldown <= 0.0 and dy < -32.0:
-						velocity.y = JUMP_VELOCITY
-						_jump_cooldown = 0.9
 
 		State.TELEGRAPH:
 			velocity.x = 0.0
@@ -280,10 +282,11 @@ func _advance_anim(delta: float, loop_anim: bool) -> void:
 		_sprite.frame = row * 4 + _anim_frame
 
 func stomp_kill(player: Node2D) -> void:
-	if not _alive:
+	if not _alive or _stomp_cooldown > 0.0:
 		return
+	_stomp_cooldown = 0.25
 	if "velocity" in player:
-		player.velocity.y = -400.0
+		player.velocity.y = -380.0
 	hp -= 1
 	if hp <= 0:
 		_die()

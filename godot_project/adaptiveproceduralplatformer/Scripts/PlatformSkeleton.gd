@@ -23,7 +23,7 @@ signal enemy_killed(enemy_ref: Node)
 const TILE_SIZE: float = 32.0
 const GRAVITY: float = 800.0
 const PLAYER_HALF_HEIGHT: float = 14.0
-const EDGE_MARGIN: float = 14.0
+const EDGE_MARGIN: float = 10.0
 
 enum WeaponVariant {
 	SWORD = 0,
@@ -49,20 +49,22 @@ var platform_id: int = -1
 var platform_min_x: float = -99999.0
 var platform_max_x: float = 99999.0
 var platform_top_y: float = 0.0
-var max_hp: int = 2
-var hp: int = 2
+@export var stomps_to_kill: int = 1
+var max_hp: int = 1
+var hp: int = 1
 
 var patrol_speed: float = 38.0
 var chase_speed: float = 72.0
-var attack_range: float = 42.0
+var attack_range: float = 28.0
 var telegraph_duration: float = 0.40
-var attack_duration: float = 0.28
+var attack_duration: float = 0.36
 var recover_duration: float = 0.65
 
 var _dir: float = 1.0
 var _alive: bool = true
 var _state_timer: float = 0.0
 var _attack_cooldown: float = 0.0
+var _stomp_cooldown: float = 0.0
 var _hit_applied_this_swing: bool = false
 
 var _sprite: Sprite2D = null
@@ -91,24 +93,24 @@ func setup_skeleton(p_weapon: int, p_plat_id: int, min_x: float, max_x: float, t
 
 	match weapon:
 		WeaponVariant.SWORD:
-			max_hp = 2
+			max_hp = stomps_to_kill
 			patrol_speed = 38.0
-			chase_speed = 78.0
-			attack_range = 42.0
+			chase_speed = 76.0
+			attack_range = 28.0
 			telegraph_duration = 0.36
 			recover_duration = 0.60
 		WeaponVariant.SHIELD:
-			max_hp = 3
+			max_hp = maxi(1, stomps_to_kill)
 			patrol_speed = 30.0
-			chase_speed = 58.0
-			attack_range = 36.0
+			chase_speed = 56.0
+			attack_range = 24.0
 			telegraph_duration = 0.42
 			recover_duration = 0.72
 		WeaponVariant.SPEAR:
-			max_hp = 2
+			max_hp = stomps_to_kill
 			patrol_speed = 34.0
-			chase_speed = 64.0
-			attack_range = 66.0
+			chase_speed = 62.0
+			attack_range = 38.0
 			telegraph_duration = 0.48
 			recover_duration = 0.75
 	hp = max_hp
@@ -120,9 +122,9 @@ func _setup_visuals() -> void:
 	_sprite = Sprite2D.new()
 	_sprite.name = "Sprite2D"
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	# Match Brackeys Knight (1.5x) & Slime (1.35x) chunky pixel scale
-	_sprite.scale = Vector2(1.45, 1.45)
-	_sprite.position = Vector2(0, -19.5)
+	# Bulky chunky scale matching the Knight's in-game presence
+	_sprite.scale = Vector2(1.05, 1.05)
+	_sprite.position = Vector2(0, -15.5)
 	add_child(_sprite)
 
 func _setup_collision() -> void:
@@ -132,22 +134,22 @@ func _setup_collision() -> void:
 	var cs := CollisionShape2D.new()
 	cs.name = "CollisionShape2D"
 	var box := RectangleShape2D.new()
-	box.size = Vector2(20, 36)
+	box.size = Vector2(18, 22)
 	cs.shape = box
-	cs.position = Vector2(0, -18)
+	cs.position = Vector2(0, -11.0)
 	cs.debug_color = Color(0, 0, 0, 0)
 	add_child(cs)
 
-	# Active weapon hitbox — enabled ONLY during State.ATTACK!
+	# Horizontal-only weapon hitbox — enabled ONLY on active attack frame (frame 2)
 	_attack_area = Area2D.new()
 	_attack_area.name = "WeaponHitbox"
 	_attack_area.collision_layer = 0
 	_attack_area.collision_mask = 1
 	_attack_shape = CollisionShape2D.new()
 	var abox := RectangleShape2D.new()
-	abox.size = Vector2(30, 22)
+	abox.size = Vector2(22, 12)
 	_attack_shape.shape = abox
-	_attack_shape.position = Vector2(22, -18)
+	_attack_shape.position = Vector2(16, -11.0)
 	_attack_shape.disabled = true
 	_attack_shape.debug_color = Color(0, 0, 0, 0)
 	_attack_area.add_child(_attack_shape)
@@ -238,17 +240,20 @@ func _physics_process(delta: float) -> void:
 
 	if _attack_cooldown > 0.0:
 		_attack_cooldown -= delta
+	if _stomp_cooldown > 0.0:
+		_stomp_cooldown -= delta
 
 	var player := _get_player()
 	var player_on_platform := is_player_on_my_platform(player)
 
-	# Keep hitbox off outside active ATTACK state
+	# Horizontal-only weapon hitbox: enabled ONLY during active strike frame (_anim_frame == 2)
+	var hitbox_active := (state == State.ATTACK and _anim_frame == 2)
 	if _attack_shape:
-		_attack_shape.disabled = (state != State.ATTACK)
-		_attack_shape.position = Vector2(_dir * (attack_range * 0.55), -18)
+		_attack_shape.disabled = not hitbox_active
+		_attack_shape.position = Vector2(_dir * (attack_range * 0.45), -8.5)
 		var abox := _attack_shape.shape as RectangleShape2D
 		if abox:
-			abox.size = Vector2(maxf(24.0, attack_range * 0.72), 24.0)
+			abox.size = Vector2(maxf(14.0, attack_range * 0.65), 10.0)
 
 	match state:
 		State.PATROL:
@@ -275,8 +280,10 @@ func _physics_process(delta: float) -> void:
 				_play_anim("walk")
 			else:
 				var dx := player.global_position.x - global_position.x
+				var dy := absf((player.global_position.y + PLAYER_HALF_HEIGHT) - global_position.y)
 				_dir = 1.0 if dx >= 0.0 else -1.0
-				if absf(dx) <= attack_range and _attack_cooldown <= 0.0:
+				# Horizontal-only attack eligibility: never attack player jumping above
+				if absf(dx) <= attack_range and dy <= 14.0 and _attack_cooldown <= 0.0:
 					if weapon == WeaponVariant.SHIELD and randf() < 0.35:
 						state = State.BLOCK
 						_state_timer = 0.45
@@ -398,8 +405,9 @@ func _advance_anim(delta: float, loop_anim: bool) -> void:
 		_sprite.frame = row * 4 + _anim_frame
 
 func stomp_kill(player: Node2D) -> void:
-	if not _alive:
+	if not _alive or _stomp_cooldown > 0.0:
 		return
+	_stomp_cooldown = 0.25
 	if "velocity" in player:
 		player.velocity.y = -380.0
 	if state == State.BLOCK and weapon == WeaponVariant.SHIELD:
