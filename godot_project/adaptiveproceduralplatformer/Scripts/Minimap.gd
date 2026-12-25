@@ -49,7 +49,7 @@ func setup_level(ld: Dictionary, player: Node2D, camera: CameraController = null
 	queue_redraw()
 
 func set_zoom_factor(z: float) -> void:
-	zoom_factor = clampf(z, 1.0, 2.5)
+	zoom_factor = clampf(z, 1.0, 3.0)
 	queue_redraw()
 
 func adjust_zoom(delta_z: float) -> float:

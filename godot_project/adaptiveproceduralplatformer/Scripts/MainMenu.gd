@@ -12,6 +12,8 @@
 extends Control
 class_name MainMenu
 
+const UIThemeHelper = preload("res://Scripts/UIThemeHelper.gd")
+
 const GameManagerScript = preload("res://Scripts/GameManager.gd")
 const SettingsPanelScript = preload("res://Scripts/SettingsPanel.gd")
 
@@ -203,7 +205,6 @@ func _setup_game_entrance_visuals() -> void:
 		if tc and not tc.has_node("SubtitleLabel"):
 			var sub := Label.new()
 			sub.name = "SubtitleLabel"
-			sub.text = "THE EXPEDITION"
 			sub.add_theme_font_override("font", font_reg)
 			sub.add_theme_font_size_override("font_size", 11)
 			sub.modulate = Color(0.40, 0.88, 1.0, 0.95)
@@ -276,17 +277,27 @@ func _setup_game_entrance_visuals() -> void:
 
 	for btn in _buttons:
 		if btn:
-			btn.add_theme_stylebox_override("normal", btn_normal)
-			btn.add_theme_stylebox_override("hover", btn_hover)
-			btn.add_theme_stylebox_override("pressed", btn_pressed)
-			btn.add_theme_stylebox_override("focus", btn_hover)
-			btn.add_theme_color_override("font_color", Color(0.88, 0.92, 0.98))
-			btn.add_theme_color_override("font_hover_color", Color(1.0, 0.90, 0.35))
-			btn.add_theme_color_override("font_pressed_color", Color(0.72, 0.80, 0.92))
-			btn.add_theme_color_override("font_focus_color", Color(1.0, 0.90, 0.35))
+			btn.add_theme_stylebox_override("normal", UIThemeHelper.make_button_style(false, false))
+			btn.add_theme_stylebox_override("hover", UIThemeHelper.make_button_style(false, true))
+			btn.add_theme_stylebox_override("pressed", UIThemeHelper.make_button_style(true, false))
+			btn.add_theme_stylebox_override("focus", UIThemeHelper.make_button_style(false, true))
+			btn.add_theme_color_override("font_color", Color(0.96, 0.89, 0.68))
+			btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.45))
+			btn.add_theme_color_override("font_pressed_color", Color(0.84, 0.72, 0.42))
+			btn.add_theme_color_override("font_focus_color", Color(1.0, 0.96, 0.45))
+			btn.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn.expand_icon = true
 			if font_bold:
 				btn.add_theme_font_override("font", font_bold)
 				btn.add_theme_font_size_override("font_size", 10)
+	if _btn_continue: _btn_continue.icon = UIThemeHelper.icon_play()
+	if btn_play: btn_play.icon = UIThemeHelper.icon_sword()
+	if _btn_dungeon: _btn_dungeon.icon = UIThemeHelper.icon_dungeon()
+	if btn_difficulty: btn_difficulty.icon = UIThemeHelper.icon_shield()
+	if btn_settings: btn_settings.icon = UIThemeHelper.icon_settings()
+	if btn_statistics: btn_statistics.icon = UIThemeHelper.icon_compass()
+	if btn_credits: btn_credits.icon = UIThemeHelper.icon_map()
+	if btn_quit: btn_quit.icon = UIThemeHelper.icon_close()
 
 	# Hero Stage Vignette
 	var stage := Control.new()

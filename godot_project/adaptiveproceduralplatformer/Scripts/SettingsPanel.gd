@@ -9,6 +9,8 @@
 extends CanvasLayer
 class_name SettingsPanel
 
+const UIThemeHelper = preload("res://Scripts/UIThemeHelper.gd")
+
 signal closed
 
 enum Tab { AUDIO, GRAPHICS, CONTROLS }
@@ -55,16 +57,7 @@ func _build_ui() -> void:
 
 	_panel = Panel.new()
 	_panel.custom_minimum_size = Vector2(620, 460)
-	var p_style := StyleBoxFlat.new()
-	p_style.bg_color = Color(0.06, 0.08, 0.14, 0.98)
-	p_style.border_width_left = 3
-	p_style.border_width_top = 3
-	p_style.border_width_right = 3
-	p_style.border_width_bottom = 3
-	p_style.border_color = Color(0.35, 0.62, 0.86, 0.95)
-	p_style.shadow_color = Color(0, 0, 0, 0.75)
-	p_style.shadow_size = 10
-	_panel.add_theme_stylebox_override("panel", p_style)
+	_panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style())
 	center.add_child(_panel)
 
 	var vbox := VBoxContainer.new()

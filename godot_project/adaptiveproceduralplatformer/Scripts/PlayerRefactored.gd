@@ -98,10 +98,6 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_movement_state_changed(state: PlayerEnums.MovementState) -> void:
 	if state == PlayerEnums.MovementState.DEAD and _health and _health.get_lives() > 0:
 		_health.take_damage(PlayerEnums.DeathType.FALL)
-	if state == PlayerEnums.MovementState.JUMP and _sprite:
-		var tw := create_tween()
-		_sprite.scale = Vector2(BASE_SPRITE_SCALE.x * 0.86, BASE_SPRITE_SCALE.y * 1.14)
-		tw.tween_property(_sprite, "scale", BASE_SPRITE_SCALE, 0.14).set_ease(Tween.EASE_OUT)
 	_update_animation(state)
 
 func _on_ground_state_changed(_state: PlayerEnums.GroundState) -> void:
@@ -159,21 +155,9 @@ func _on_jump_attempted() -> void:
 	if has_node("/root/AudioManager"):
 		get_node("/root/AudioManager").play_sound("jump")
 	_analytics.record_jump_attempt()
-	# Spawn jump particles
-	if _visual_manager:
-		_visual_manager.call("spawn_jump", global_position)
 
 func _on_jump_landed() -> void:
 	_analytics.record_jump_landed()
-	if _sprite:
-		var tw := create_tween()
-		_sprite.scale = Vector2(BASE_SPRITE_SCALE.x * 1.15, BASE_SPRITE_SCALE.y * 0.85)
-		tw.tween_property(_sprite, "scale", BASE_SPRITE_SCALE, 0.12).set_ease(Tween.EASE_OUT)
-	# Spawn landing particles
-	if _visual_manager:
-		_visual_manager.call("spawn_landing", global_position + Vector2(0, 14))
-	if _camera:
-		_camera.trigger_shake(1.8, 0.08)
 
 # ── Animation ───────────────────────────────────────────────────────
 func _update_animation(state: PlayerEnums.MovementState) -> void:

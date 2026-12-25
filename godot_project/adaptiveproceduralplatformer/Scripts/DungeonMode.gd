@@ -16,6 +16,8 @@
 extends Node2D
 
 const TILE_SIZE: int = 32
+const UIThemeHelper = preload("res://Scripts/UIThemeHelper.gd")
+const SettingsPanelScript = preload("res://Scripts/SettingsPanel.gd")
 const LevelRendererScript = preload("res://Scripts/LevelRenderer.gd")
 const AncientDoorScript = preload("res://Scripts/AncientDoor.gd")
 const EnemyScript = preload("res://Scripts/Enemy.gd")
@@ -37,6 +39,13 @@ var player_node: CharacterBody2D = null
 var door_node: Area2D = null
 var _renderer: Node = null
 var _minimap: Minimap = null
+var _minimap_panel: PanelContainer = null
+var _lbl_minimap_zoom: Label = null
+var _expanded_map_layer: CanvasLayer = null
+var _expanded_minimap: Minimap = null
+var _pause_layer: CanvasLayer = null
+var _is_paused: bool = false
+var _settings_modal: Node = null
 var _bg_parallax: ParallaxBackground = null
 var _hud_layer: CanvasLayer = null
 var _lbl_info: Label = null
@@ -82,6 +91,8 @@ func _ready() -> void:
 	tile_layer.tile_set = _renderer.call("build_tileset") as TileSet
 
 	_build_hud()
+	_build_pause_menu()
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_generate_floor(_dungeon_floor)
 	if has_node("/root/AudioManager"):
 		get_node("/root/AudioManager").play_music()
@@ -154,7 +165,8 @@ func _spawn_or_reset_player() -> void:
 		player_node.add_to_group("player")
 		player_node.connect("player_died", _on_player_died)
 		player_node.connect("level_complete", _on_floor_complete)
-		player_node.connect("request_pause", func() -> void: get_tree().change_scene_to_file("res://Scenes/MainMenu.tscn"))
+		# ESC pause/resume is handled exclusively by DungeonMode._unhandled_input
+		# to avoid double-toggling with PlayerRefactored._unhandled_input on the same frame.
 
 	player_node.call("setup", _spawn_world, 3)
 	player_node.call("set_tile_lookup", _renderer.call("build_tile_lookup"))
@@ -278,9 +290,42 @@ func _on_floor_complete(_stats: Dictionary) -> void:
 	_generate_floor(_dungeon_floor)
 
 func _refresh_minimap() -> void:
-	if _minimap and player_node:
+	if player_node:
 		var pcam := player_node.get_node_or_null("Camera2D") as CameraController
-		_minimap.setup_level(_last_dungeon, player_node, pcam, _renderer.get("tile_biome_grid") as Array)
+		var bgrid := _renderer.get("tile_biome_grid") as Array
+		if _minimap:
+			_minimap.setup_level(_last_dungeon, player_node, pcam, bgrid)
+		if _expanded_minimap:
+			_expanded_minimap.setup_level(_last_dungeon, player_node, pcam, bgrid)
+
+func toggle_minimap() -> void:
+	if _minimap == null:
+		return
+	_minimap.visible = !_minimap.visible
+	if _minimap_panel:
+		_minimap_panel.offset_bottom = 178.0 if _minimap.visible else 50.0
+	var sm := get_node_or_null("/root/SettingsManager")
+	if sm:
+		sm.settings["minimap_visible"] = _minimap.visible
+		sm.save_settings()
+
+func adjust_minimap_zoom(delta_z: float) -> void:
+	if _minimap == null:
+		return
+	var z := _minimap.adjust_zoom(delta_z)
+	if _lbl_minimap_zoom:
+		_lbl_minimap_zoom.text = "MAP %.1fx" % z
+	var sm := get_node_or_null("/root/SettingsManager")
+	if sm:
+		sm.settings["minimap_zoom"] = z
+		sm.save_settings()
+
+func toggle_expanded_map() -> void:
+	if _expanded_map_layer == null:
+		return
+	_expanded_map_layer.visible = !_expanded_map_layer.visible
+	if _expanded_map_layer.visible:
+		_refresh_minimap()
 
 func _build_hud() -> void:
 	var font_bold := load("res://Assets/fonts/PixelOperator8-Bold.ttf") as Font
@@ -290,26 +335,24 @@ func _build_hud() -> void:
 	_hud_layer.layer = 30
 	add_child(_hud_layer)
 
-	var pstyle := StyleBoxFlat.new()
-	pstyle.bg_color = Color(0.06, 0.08, 0.14, 0.92)
-	pstyle.border_width_left = 2
-	pstyle.border_width_top = 2
-	pstyle.border_width_right = 2
-	pstyle.border_width_bottom = 2
-	pstyle.border_color = Color(0.35, 0.60, 0.85, 0.95)
-	pstyle.content_margin_left = 12
-	pstyle.content_margin_right = 12
-	pstyle.content_margin_top = 8
-	pstyle.content_margin_bottom = 8
+	var pstyle := UIThemeHelper.make_panel_style()
 
 	var pleft := PanelContainer.new()
 	pleft.position = Vector2(14, 14)
 	pleft.add_theme_stylebox_override("panel", pstyle)
 	_hud_layer.add_child(pleft)
 
+	var left_row := HBoxContainer.new()
+	left_row.add_theme_constant_override("separation", 10)
+	pleft.add_child(left_row)
+
+	var dicon := UIThemeHelper.make_icon_rect(UIThemeHelper.icon_dungeon(), Vector2(28, 28))
+	if dicon.texture:
+		left_row.add_child(dicon)
+
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 4)
-	pleft.add_child(vbox)
+	left_row.add_child(vbox)
 
 	_lbl_info = Label.new()
 	_lbl_info.modulate = Color(1.0, 0.88, 0.38)
@@ -319,32 +362,129 @@ func _build_hud() -> void:
 	vbox.add_child(_lbl_info)
 
 	_lbl_stats = Label.new()
-	_lbl_stats.modulate = Color(0.80, 0.90, 1.0)
+	_lbl_stats.modulate = Color(0.84, 0.90, 0.98)
 	if font_reg:
 		_lbl_stats.add_theme_font_override("font", font_reg)
 		_lbl_stats.add_theme_font_size_override("font_size", 8)
 	vbox.add_child(_lbl_stats)
 
 	var hint := Label.new()
-	hint.text = "F Overview Map  |  G New Dungeon  |  R Restart  |  ESC Main Menu"
+	hint.text = "F Overview | M Min | Tab Max | +/- Zoom | G New | R Restart | ESC Menu"
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint.offset_left = 14
 	hint.offset_top = -28
-	hint.offset_right = 760
+	hint.offset_right = 900
 	hint.offset_bottom = -8
-	hint.modulate = Color(0.85, 0.92, 1.0, 0.78)
+	hint.modulate = Color(0.92, 0.88, 0.78, 0.85)
 	if font_reg:
 		hint.add_theme_font_override("font", font_reg)
 		hint.add_theme_font_size_override("font_size", 8)
 	_hud_layer.add_child(hint)
 
+	# Medieval top-right minimap card with Zoom (-/+), Minimize (_), Maximize ([])
+	_minimap_panel = PanelContainer.new()
+	_minimap_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_minimap_panel.offset_left = -246
+	_minimap_panel.offset_top = 14
+	_minimap_panel.offset_right = -14
+	_minimap_panel.offset_bottom = 178
+	_minimap_panel.add_theme_stylebox_override("panel", pstyle)
+	_hud_layer.add_child(_minimap_panel)
+
+	var mvbox := VBoxContainer.new()
+	mvbox.add_theme_constant_override("separation", 5)
+	_minimap_panel.add_child(mvbox)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 3)
+	mvbox.add_child(header)
+
+	var micon := UIThemeHelper.make_icon_rect(UIThemeHelper.icon_map(), Vector2(14, 14))
+	if micon.texture:
+		header.add_child(micon)
+
+	_lbl_minimap_zoom = Label.new()
+	_lbl_minimap_zoom.text = "MAP 1.0x"
+	_lbl_minimap_zoom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lbl_minimap_zoom.modulate = Color(0.98, 0.88, 0.56)
+	if font_reg:
+		_lbl_minimap_zoom.add_theme_font_override("font", font_reg)
+		_lbl_minimap_zoom.add_theme_font_size_override("font_size", 7)
+	header.add_child(_lbl_minimap_zoom)
+
+	for pair in [["-", -0.5], ["+", 0.5]]:
+		var zb := Button.new()
+		zb.text = pair[0]
+		zb.custom_minimum_size = Vector2(20, 18)
+		UIThemeHelper.style_small_button(zb, "Zoom Map")
+		var dz: float = pair[1]
+		zb.pressed.connect(func() -> void: adjust_minimap_zoom(dz))
+		header.add_child(zb)
+
+	var min_btn := Button.new()
+	min_btn.text = "_"
+	min_btn.custom_minimum_size = Vector2(20, 18)
+	UIThemeHelper.style_small_button(min_btn, "Minimize / Restore Map (M)")
+	min_btn.pressed.connect(toggle_minimap)
+	header.add_child(min_btn)
+
+	var max_btn := Button.new()
+	max_btn.text = "[]"
+	max_btn.custom_minimum_size = Vector2(22, 18)
+	UIThemeHelper.style_small_button(max_btn, "Maximize Map (Tab)")
+	max_btn.pressed.connect(toggle_expanded_map)
+	header.add_child(max_btn)
+
 	_minimap = Minimap.new()
-	_minimap.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_minimap.offset_left = -224
-	_minimap.offset_top = 14
-	_minimap.offset_right = -14
-	_minimap.offset_bottom = 146
-	_hud_layer.add_child(_minimap)
+	_minimap.custom_minimum_size = Vector2(206, 120)
+	mvbox.add_child(_minimap)
+
+	# Expanded / Maximized Full Tactical Map Overlay (Tab)
+	_expanded_map_layer = CanvasLayer.new()
+	_expanded_map_layer.layer = 40
+	_expanded_map_layer.visible = false
+	add_child(_expanded_map_layer)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.02, 0.05, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_expanded_map_layer.add_child(dim)
+
+	var card := PanelContainer.new()
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.offset_left = -410
+	card.offset_top = -255
+	card.offset_right = 410
+	card.offset_bottom = 255
+	card.add_theme_stylebox_override("panel", pstyle)
+	_expanded_map_layer.add_child(card)
+
+	var evbox := VBoxContainer.new()
+	evbox.add_theme_constant_override("separation", 8)
+	card.add_child(evbox)
+
+	var ehdr := HBoxContainer.new()
+	evbox.add_child(ehdr)
+	var etitle := Label.new()
+	etitle.text = "DUNGEON TACTICAL MAP"
+	etitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	etitle.modulate = Color(1.0, 0.88, 0.42)
+	if font_bold:
+		etitle.add_theme_font_override("font", font_bold)
+		etitle.add_theme_font_size_override("font_size", 11)
+	ehdr.add_child(etitle)
+	var eclose := Button.new()
+	eclose.text = "CLOSE (TAB)"
+	UIThemeHelper.style_small_button(eclose, "Close Map")
+	eclose.pressed.connect(toggle_expanded_map)
+	ehdr.add_child(eclose)
+
+	_expanded_minimap = Minimap.new()
+	_expanded_minimap.is_expanded_view = true
+	_expanded_minimap.custom_minimum_size = Vector2(780, 440)
+	_expanded_minimap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_expanded_minimap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	evbox.add_child(_expanded_minimap)
 
 func _update_hud(biome_label: String) -> void:
 	var stats: Dictionary = _last_dungeon.get("stats", {}) as Dictionary
@@ -370,15 +510,130 @@ func _process(_delta: float) -> void:
 			lives
 		]
 
+func toggle_pause() -> void:
+	if _settings_modal and is_instance_valid(_settings_modal):
+		return
+	if _expanded_map_layer and _expanded_map_layer.visible:
+		toggle_expanded_map()
+		return
+	_is_paused = !_is_paused
+	get_tree().paused = _is_paused
+	if _pause_layer:
+		_pause_layer.visible = _is_paused
+	if has_node("/root/AudioManager"):
+		var audio := get_node("/root/AudioManager")
+		if _is_paused:
+			audio.pause_music()
+		else:
+			audio.resume_music()
+
+func _build_pause_menu() -> void:
+	var font_bold := load("res://Assets/fonts/PixelOperator8-Bold.ttf") as Font
+	var font_reg := load("res://Assets/fonts/PixelOperator8.ttf") as Font
+
+	_pause_layer = CanvasLayer.new()
+	_pause_layer.layer = 70
+	_pause_layer.visible = false
+	_pause_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_pause_layer)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.03, 0.02, 0.01, 0.72)
+	_pause_layer.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_layer.add_child(center)
+
+	var panel := Panel.new()
+	panel.custom_minimum_size = Vector2(360, 368)
+	panel.add_theme_stylebox_override("panel", UIThemeHelper.make_panel_style())
+	center.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vbox.offset_left = 22
+	vbox.offset_top = 20
+	vbox.offset_right = -22
+	vbox.offset_bottom = -20
+	vbox.add_theme_constant_override("separation", 9)
+	panel.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "PAUSED"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.modulate = Color(1.0, 0.86, 0.42)
+	if font_bold:
+		title.add_theme_font_override("font", font_bold)
+		title.add_theme_font_size_override("font_size", 15)
+	vbox.add_child(title)
+
+	var add_btn := func(txt: String, icon_tex: Texture2D, cb: Callable) -> void:
+		var b := Button.new()
+		b.text = txt
+		b.icon = icon_tex
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.expand_icon = true
+		b.custom_minimum_size = Vector2(0, 38)
+		b.add_theme_stylebox_override("normal", UIThemeHelper.make_button_style(false, false))
+		b.add_theme_stylebox_override("hover", UIThemeHelper.make_button_style(false, true))
+		b.add_theme_stylebox_override("pressed", UIThemeHelper.make_button_style(true, false))
+		b.add_theme_stylebox_override("focus", UIThemeHelper.make_button_style(false, true))
+		b.add_theme_color_override("font_color", Color(0.97, 0.90, 0.72))
+		b.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.86))
+		if font_reg:
+			b.add_theme_font_override("font", font_reg)
+			b.add_theme_font_size_override("font_size", 9)
+		b.pressed.connect(cb)
+		vbox.add_child(b)
+
+	add_btn.call("RESUME  (ESC)", UIThemeHelper.icon_play(), toggle_pause)
+	add_btn.call("RESTART FLOOR  (R)", UIThemeHelper.icon_sword(), func() -> void:
+		if _is_paused: toggle_pause()
+		restart_floor()
+	)
+	add_btn.call("NEW DUNGEON  (G)", UIThemeHelper.icon_dungeon(), func() -> void:
+		if _is_paused: toggle_pause()
+		_generate_floor(_dungeon_floor)
+	)
+	add_btn.call("SETTINGS", UIThemeHelper.icon_settings(), func() -> void:
+		if _settings_modal and is_instance_valid(_settings_modal): return
+		var sp := SettingsPanelScript.new()
+		get_tree().root.add_child(sp)
+		sp.closed.connect(func() -> void: _settings_modal = null)
+		_settings_modal = sp
+	)
+	add_btn.call("MAIN MENU", UIThemeHelper.icon_map(), func() -> void:
+		_is_paused = false
+		get_tree().paused = false
+		get_tree().change_scene_to_file("res://Scenes/MainMenu.tscn")
+	)
+	add_btn.call("EXIT GAME", UIThemeHelper.icon_close(), func() -> void:
+		get_tree().paused = false
+		get_tree().quit()
+	)
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var kev := event as InputEventKey
+		if kev.keycode == KEY_ESCAPE:
+			toggle_pause()
+			return
+		if _is_paused:
+			return
 		if kev.keycode == KEY_F:
 			_overview_active = !_overview_active
 			_apply_camera_mode()
+		elif kev.keycode == KEY_M:
+			toggle_minimap()
+		elif kev.keycode == KEY_TAB:
+			toggle_expanded_map()
+		elif kev.keycode == KEY_EQUAL or kev.keycode == KEY_BRACKETRIGHT:
+			adjust_minimap_zoom(0.5)
+		elif kev.keycode == KEY_MINUS or kev.keycode == KEY_BRACKETLEFT:
+			adjust_minimap_zoom(-0.5)
 		elif kev.keycode == KEY_G:
 			_generate_floor(_dungeon_floor)
 		elif kev.keycode == KEY_R:
 			restart_floor()
-		elif kev.keycode == KEY_ESCAPE:
-			get_tree().change_scene_to_file("res://Scenes/MainMenu.tscn")

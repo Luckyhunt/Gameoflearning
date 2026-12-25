@@ -2,6 +2,16 @@
 
 All notable changes to the Adaptive Procedural Level Generation project will be documented in this file.
 
+## [1.4.0] - 2026-12-25
+
+### New Skeleton/Weapon Roster, Skeleton Mage, Medieval Fantasy GUI & Both-Mode Map Controls
+- **Official Skeleton & Weapon Assets (Normal Mode)**: Replaced custom-generated skeletons and the 4-armed concept with user-provided `Skeleton_5/6/7/8-Sheet-BlackOutline.png` (`32×32`) and animated weapons (`Sword`, `Shield`, `Pike`, `LeftDagger`, `Book`, `40×40`).
+- **Skeleton AI Rules (`PlatformSkeleton.gd`, `SkeletonMage.gd`)**: `Fighter`, `Guard`, and `Rogue` stay strictly on their assigned platform (never chase, horizontal-only attacks, stomp-kill + bounce). **Only the `SkeletonMage`** actively approaches the player within its `territory_rect` and fires horizontal-only magic bolts.
+- **Medieval Fantasy GUI (`UIThemeHelper.gd`)**: Integrated `GUI/Free_Medieval_Fantasy_UI_Pack` styling & icons across Normal Mode HUD, Dungeon Mode HUD, and tactical map overlays.
+- **Unified Map Controls (Both Modes)**: Added **Zoom (`-`/`+`, `1.0×–3.0×`), Minimize (`_`/`M`), and Maximize (`[]`/`Tab`)** tactical map overlays to both `HUD.gd` and `DungeonMode.gd`.
+- **Biome Cycle Fix (`ArtDirector.gd`)**: Guaranteed `GREEN`, `ICE`, and `LAVA` all appear every 15-level cycle across all performance tiers.
+- **Docs & Screenshots**: Updated `README.md`, `docs/ENEMY_ECOSYSTEM_DESIGN.md`, and `WORKFLOW.md` with Mermaid diagrams, performance matrix, charts, and 5 fresh Godot 4.7 screenshots.
+
 ## [1.3.0] - 2026-12-22
 
 ### C++20 Container Platform Generator (`sami` Port) & Dungeon Mode Pass 4 Integration

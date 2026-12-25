@@ -12,6 +12,8 @@
 
 extends CanvasLayer
 
+const UIThemeHelper = preload("res://Scripts/UIThemeHelper.gd")
+
 var bridge: EngineBridge = null
 
 var level_number: int = 1
@@ -116,13 +118,19 @@ func toggle_minimap() -> void:
 		return
 	minimap_node.visible = !minimap_node.visible
 	var pright := get_node_or_null("PanelRight") as Control
+	var pright_vbox := get_node_or_null("PanelRight/VBox") as VBoxContainer
 	if pright:
-		pright.offset_bottom = 224.0 if minimap_node.visible else 112.0
+		pright.custom_minimum_size.y = 0.0
+		pright.offset_bottom = 224.0 if minimap_node.visible else 108.0
+		pright.size.y = 210.0 if minimap_node.visible else 94.0
+	if pright_vbox:
+		pright_vbox.offset_bottom = 200.0 if minimap_node.visible else 86.0
+		pright_vbox.size.y = 190.0 if minimap_node.visible else 76.0
 	var sm := get_node_or_null("/root/SettingsManager")
 	if sm:
 		sm.settings["minimap_visible"] = minimap_node.visible
 		sm.save_settings()
-	show_notification("MINIMAP: %s" % ("VISIBLE" if minimap_node.visible else "HIDDEN"), Color(0.65, 0.90, 1.0), 1.4)
+	show_notification("MINIMAP: %s" % ("VISIBLE" if minimap_node.visible else "MINIMIZED"), Color(0.98, 0.88, 0.52), 1.2)
 
 func adjust_minimap_zoom(delta_z: float) -> void:
 	if minimap_node == null:
@@ -153,7 +161,11 @@ func _create_minimap() -> void:
 
 		_minimap_controls_row = HBoxContainer.new()
 		_minimap_controls_row.name = "MinimapHeader"
-		_minimap_controls_row.add_theme_constant_override("separation", 4)
+		_minimap_controls_row.add_theme_constant_override("separation", 3)
+
+		var micon := UIThemeHelper.make_icon_rect(UIThemeHelper.icon_map(), Vector2(14, 14))
+		if micon.texture:
+			_minimap_controls_row.add_child(micon)
 
 		_lbl_minimap_zoom = Label.new()
 		_lbl_minimap_zoom.text = "RADAR 1.0x"
@@ -168,17 +180,24 @@ func _create_minimap() -> void:
 			var zb := Button.new()
 			zb.text = pair[0]
 			zb.custom_minimum_size = Vector2(20, 18)
-			zb.focus_mode = Control.FOCUS_NONE
+			UIThemeHelper.style_small_button(zb, "Zoom Minimap")
 			var dz: float = pair[1]
 			zb.pressed.connect(func() -> void: adjust_minimap_zoom(dz))
 			_minimap_controls_row.add_child(zb)
 
-		var map_btn := Button.new()
-		map_btn.text = "M"
-		map_btn.custom_minimum_size = Vector2(22, 18)
-		map_btn.focus_mode = Control.FOCUS_NONE
-		map_btn.pressed.connect(toggle_minimap)
-		_minimap_controls_row.add_child(map_btn)
+		var min_btn := Button.new()
+		min_btn.text = "_"
+		min_btn.custom_minimum_size = Vector2(20, 18)
+		UIThemeHelper.style_small_button(min_btn, "Minimize / Restore Map (M)")
+		min_btn.pressed.connect(toggle_minimap)
+		_minimap_controls_row.add_child(min_btn)
+
+		var max_btn := Button.new()
+		max_btn.text = "[]"
+		max_btn.custom_minimum_size = Vector2(22, 18)
+		UIThemeHelper.style_small_button(max_btn, "Maximize Map (Tab)")
+		max_btn.pressed.connect(toggle_expanded_map)
+		_minimap_controls_row.add_child(max_btn)
 
 		pright_vbox.add_child(_minimap_controls_row)
 		pright_vbox.move_child(_minimap_controls_row, 0)
@@ -205,14 +224,7 @@ func _apply_pixel_game_aesthetic() -> void:
 	var font_bold := load("res://Assets/fonts/PixelOperator8-Bold.ttf") as Font
 	var font_reg := load("res://Assets/fonts/PixelOperator8.ttf") as Font
 
-	var pixel_style := StyleBoxFlat.new()
-	pixel_style.bg_color = Color(0.06, 0.08, 0.13, 0.92)
-	pixel_style.border_width_left = 2
-	pixel_style.border_width_top = 2
-	pixel_style.border_width_right = 2
-	pixel_style.border_width_bottom = 2
-	pixel_style.border_color = Color(0.32, 0.48, 0.68, 0.95)
-	pixel_style.shadow_color = Color(0, 0, 0, 0.6)
+	var pixel_style := UIThemeHelper.make_panel_style()
 	pixel_style.shadow_size = 4
 	pixel_style.content_margin_left = 12.0
 	pixel_style.content_margin_top = 10.0

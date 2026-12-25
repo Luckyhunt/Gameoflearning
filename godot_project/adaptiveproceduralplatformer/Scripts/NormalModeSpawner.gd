@@ -20,7 +20,7 @@ signal all_enemies_defeated
 
 const SlimeScript = preload("res://Scripts/NormalSlime.gd")
 const SkeletonScript = preload("res://Scripts/PlatformSkeleton.gd")
-const EliteScript = preload("res://Scripts/FourArmedSkeleton.gd")
+const MageScript = preload("res://Scripts/SkeletonMage.gd")
 
 var _active_enemies: Array[Node] = []
 var _active_platforms: Array[Node] = []
@@ -93,10 +93,10 @@ func _instantiate_from_spec(spec: Dictionary) -> void:
 			float(spec["top_y"]),
 			spec["tile_lookup"] as Dictionary
 		)
-	elif kind == "elite":
-		node.set_script(EliteScript)
+	elif kind == "mage":
+		node.set_script(MageScript)
 		node.call(
-			"setup_elite",
+			"setup_mage",
 			spec["territory"] as Rect2,
 			spec["pos"] as Vector2
 		)
@@ -188,18 +188,18 @@ func _spawn_enemies(ld: Dictionary) -> void:
 		var top_y := float(py) * TILE_SIZE
 
 		var spec: Dictionary
-		# Balanced Normal Mode mix: slimes, standard skeletons (sword/shield/spear),
-		# and 1 rare Four-Armed Elite Skeleton on wider late-level platforms
+		# Balanced Normal Mode mix: slimes, platform-bound skeletons (Fighter/Guard/Rogue),
+		# and 1 rare SkeletonMage (the ONLY skeleton that approaches the player)
 		if i == to_spawn - 1 and (diff_str == "ADVANCED" or diff_str == "EXPERT" or plen >= 4):
 			var terr_left := maxf(TILE_SIZE, world_x - 220.0)
 			var terr_right := minf(level_w_px - TILE_SIZE, world_x + 220.0)
 			spec = {
-				"kind": "elite",
+				"kind": "mage",
 				"pos": Vector2(world_x, world_y),
 				"territory": Rect2(terr_left, 0.0, terr_right - terr_left, level_h_px),
 			}
 		elif i % 2 == 1 and plen >= 3:
-			var weapon_variant := (i / 2) % 3 # 0=Sword, 1=Shield, 2=Spear
+			var weapon_variant := (i / 2) % 3 # 0=Fighter(Sword), 1=Guard(Shield+Pike), 2=Rogue(Dagger)
 			spec = {
 				"kind": "skeleton",
 				"variant": weapon_variant,

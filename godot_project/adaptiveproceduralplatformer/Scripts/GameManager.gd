@@ -7,6 +7,8 @@
 extends Node
 class_name GameManager
 
+const UIThemeHelper = preload("res://Scripts/UIThemeHelper.gd")
+
 const SettingsPanelScript = preload("res://Scripts/SettingsPanel.gd")
 
 signal request_next_level
@@ -236,15 +238,7 @@ func build_pause_overlay() -> CanvasLayer:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(center)
 
-	var panel_style := StyleBoxFlat.new()
-	panel_style.bg_color = Color(0.06, 0.08, 0.14, 0.96)
-	panel_style.border_width_left = 3
-	panel_style.border_width_top = 3
-	panel_style.border_width_right = 3
-	panel_style.border_width_bottom = 3
-	panel_style.border_color = Color(0.35, 0.56, 0.82, 0.95)
-	panel_style.shadow_color = Color(0, 0, 0, 0.7)
-	panel_style.shadow_size = 8
+	var panel_style := UIThemeHelper.make_panel_style()
 
 	var panel := Panel.new()
 	panel.custom_minimum_size = Vector2(360, 320)
@@ -289,29 +283,34 @@ func build_pause_overlay() -> CanvasLayer:
 	btn_hover.content_margin_top = 8.0
 	btn_hover.content_margin_bottom = 8.0
 
-	var style_btn := func(b: Button, text: String) -> void:
+	var style_btn := func(b: Button, text: String, icon_tex: Texture2D) -> void:
 		b.text = text
-		b.add_theme_stylebox_override("normal", btn_normal)
-		b.add_theme_stylebox_override("hover", btn_hover)
-		b.add_theme_stylebox_override("pressed", btn_hover)
-		b.add_theme_stylebox_override("focus", btn_hover)
+		b.icon = icon_tex
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.expand_icon = true
+		b.add_theme_stylebox_override("normal", UIThemeHelper.make_button_style(false, false))
+		b.add_theme_stylebox_override("hover", UIThemeHelper.make_button_style(false, true))
+		b.add_theme_stylebox_override("pressed", UIThemeHelper.make_button_style(true, false))
+		b.add_theme_stylebox_override("focus", UIThemeHelper.make_button_style(false, true))
+		b.add_theme_color_override("font_color", Color(0.97, 0.90, 0.72))
+		b.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.86))
 		if font_reg:
 			b.add_theme_font_override("font", font_reg)
 			b.add_theme_font_size_override("font_size", 9)
-		b.custom_minimum_size = Vector2(0, 38)
+		b.custom_minimum_size = Vector2(0, 40)
 
 	var resume_btn := Button.new()
-	style_btn.call(resume_btn, "RESUME  (ESC)")
+	style_btn.call(resume_btn, "RESUME  (ESC)", UIThemeHelper.icon_play())
 	resume_btn.pressed.connect(toggle_pause)
 	vbox.add_child(resume_btn)
 
 	var restart_btn := Button.new()
-	style_btn.call(restart_btn, "RESTART LEVEL  (R)")
+	style_btn.call(restart_btn, "RESTART LEVEL  (R)", UIThemeHelper.icon_sword())
 	restart_btn.pressed.connect(restart_level)
 	vbox.add_child(restart_btn)
 
 	var settings_btn := Button.new()
-	style_btn.call(settings_btn, "SETTINGS")
+	style_btn.call(settings_btn, "SETTINGS", UIThemeHelper.icon_settings())
 	settings_btn.pressed.connect(func() -> void:
 		if has_open_settings():
 			return
@@ -323,7 +322,7 @@ func build_pause_overlay() -> CanvasLayer:
 	vbox.add_child(settings_btn)
 
 	var menu_btn := Button.new()
-	style_btn.call(menu_btn, "MAIN MENU")
+	style_btn.call(menu_btn, "MAIN MENU", UIThemeHelper.icon_map())
 	menu_btn.pressed.connect(func() -> void:
 		if is_paused:
 			is_paused = false
@@ -335,7 +334,7 @@ func build_pause_overlay() -> CanvasLayer:
 	vbox.add_child(menu_btn)
 
 	var exit_btn := Button.new()
-	style_btn.call(exit_btn, "EXIT GAME")
+	style_btn.call(exit_btn, "EXIT GAME", UIThemeHelper.icon_close())
 	exit_btn.pressed.connect(func() -> void:
 		get_tree().paused = false
 		get_tree().quit()

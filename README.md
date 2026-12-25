@@ -1,6 +1,40 @@
 # Adaptive Procedural Level Generation Framework for 2D Platform Games
 
-A production-grade, high-performance 2D platformer engine featuring adaptive procedural level generation, reachability validation, and real-time difficulty scaling based on player behavior analytics. Built with Modern C++20, Win32/GDI+, and Godot 4 GDExtension.
+A production-grade, high-performance 2D platformer engine featuring adaptive procedural level generation, reachability validation, real-time difficulty scaling, **themed biome progression (`GREEN` / `ICE` / `LAVA` / `MIXED`)**, a **medieval fantasy GUI** with unified **Zoom / Minimize / Maximize** tactical maps in both modes, and a **Normal Mode Skeleton & Mage enemy roster**. Built with Modern C++20, Win32/GDI+, and Godot 4.7 GDExtension.
+
+---
+
+## Live Gameplay Showcase (Godot 4.7)
+
+| Normal Mode — Medieval HUD & Map Controls | Dungeon Mode — Maximized Tactical Map (`Tab`) |
+|---|---|
+| ![Normal Mode HUD](docs/images/v3_normal_mode_hud.png) | ![Dungeon Mode Tactical Map](docs/images/v3_dungeon_mode_map_max.png) |
+
+| New Skeleton & Weapon Roster (`*` Only Mage Approaches) | Dungeon Mode — Restored Reference Layout |
+|---|---|
+| ![Enemy Lineup](docs/images/v3_enemy_lineup.png) | ![Dungeon Mode HUD](docs/images/v3_dungeon_mode_hud.png) |
+
+---
+
+## Architecture & Performance Matrix
+
+```mermaid
+flowchart LR
+    CPP["C++20 Core Engine (LevelEngine, DungeonAbstraction, ContainerGenerator)"] --> BR["EngineBridge (GDExtension DLL)"]
+    BR --> NM["Normal Mode (Main.tscn + NormalModeSpawner + Medieval HUD)"]
+    BR --> DM["Dungeon Mode (DungeonMode.tscn + Restored Reference Rooms)"]
+    NM --> MAP["Unified Minimap (Zoom +/- | Minimize _ / M | Maximize [] / Tab)"]
+    DM --> MAP
+```
+
+| System | Status | Measured Performance |
+|---|---|---|
+| **DungeonAbstraction + Reference `populate_container()`** | Active (Dungeon Mode) | **`0.266 ms`** avg (30 seeds), **`0.51 ms`** Floor 1 (`154×105`, 9 rooms) |
+| **ContainerGenerator (Improved Physics Verifier)** | Comparison Suite | **`120/120`** 1st platform reachable, **`116/120`** all targets reachable |
+| **Normal Mode Skeletons (`Fighter`/`Guard`/`Rogue`)** | Active (Normal Mode) | Platform-bound patrol, horizontal-only attacks, stomp-kill + bounce |
+| **Skeleton Mage (`Skeleton_8` + floating `Book`)** | Active (Normal Mode) | **ONLY skeleton that approaches player** (horizontal bolt, `territory_rect`) |
+| **Biome Progression (`ArtDirector.gd`)** | Active | Guaranteed `GREEN`, `ICE`, and `LAVA` every 15 levels; mixed after L50 |
+| **Unified Map Controls (`Minimap.gd` + `UIThemeHelper.gd`)** | Both Modes | Cached `ImageTexture` (`1×` bake), `20 Hz` blips, Zoom / Min / Max |
 
 ---
 
@@ -11,14 +45,14 @@ A production-grade, high-performance 2D platformer engine featuring adaptive pro
    - Fully integrated with Brackeys 2D platformer assets (animated sprites, tilemaps, WAV sound effects, MP3 background music).
    - Zero external DLL dependencies for runtime deployment.
 
-2. **Godot 4 Engine Integration (`godot_project/`)**:
+2. **Godot 4.7 Engine Integration (`godot_project/`)**:
    - GDExtension shared library (`AdaptiveProceduralLevelGeneration_gdextension.dll`).
    - Clean C++ ↔ Godot communication model (`EngineBridge`).
-   - GDScript gameplay orchestration, scene management, and node hierarchy preserved for future engine development.
+   - Medieval fantasy UI styling (`GUI/Free_Medieval_Fantasy_UI_Pack` via `UIThemeHelper.gd`).
 
 3. **100% Deterministic & Reachable Level Generation**:
-   - 6 procedural generation algorithms: Cellular Automata, Perlin Noise, Random Walk, Constraint-based, Grammar-based, Room-Graph.
-   - Guaranteed 100% playability and jump reachability verified via `APLG::Validation::LevelValidator`.
+   - 6 procedural generation algorithms + optimized `DungeonAbstraction` (`swayam` port) + `ContainerGenerator` (`sami` port).
+   - Guaranteed playability and jump reachability verified via `APLG::Validation::LevelValidator` & CTest.
 
 ---
 
@@ -26,6 +60,7 @@ A production-grade, high-performance 2D platformer engine featuring adaptive pro
 
 Detailed documentation is available in [`WORKFLOW.md`](./WORKFLOW.md) and the [`docs/`](./docs) directory:
 
+- [**Enemy Ecosystem, Medieval UI & Map System** (`docs/ENEMY_ECOSYSTEM_DESIGN.md`)](./docs/ENEMY_ECOSYSTEM_DESIGN.md): New Skeleton Fighter/Guard/Rogue/Mage roster, AI state & territorial diagrams, performance matrix, charts, and screenshots.
 - [**Project Workflow & Architecture** (`WORKFLOW.md`)](./WORKFLOW.md): Authoritative overview of C++/Godot architecture, scale, physics, biome progression, UI/audio systems, and validation commands.
 - [**Dungeon Abstraction Guide** (`docs/DUNGEON_ABSTRACTION.md`)](./docs/DUNGEON_ABSTRACTION.md): Optimized C++20 `swayam`-branch dungeon generator, Mermaid pipeline diagrams, stage timing chart, playable Dungeon Mode, and screenshots.
 - [**Container Platform Generator Guide** (`docs/CONTAINER_GENERATOR.md`)](./docs/CONTAINER_GENERATOR.md): C++20 `sami`-branch `populate_container()` port (reference + physics-verified improved version), 11-issue fix matrix, navigation graph diagrams, benchmarks, and screenshots.

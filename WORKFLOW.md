@@ -88,7 +88,7 @@ Adaptive Procedural Level Generation/
   - `EngineBridge` (GDExtension C++ bridge)
   - `TileMapLayer` (level terrain & platform geometry)
   - Dynamically attached children: `BackgroundParallax`, `LevelController` (`LevelRenderer`, `EntitySpawner`), `GameManager`, `Analytics`, `HUD` (`Scenes/HUD.tscn`), `PauseOverlay` / `PauseMenu`, and screen transition `CanvasLayer`.
-- **`Scenes/DungeonMode.tscn` (`DungeonMode.gd`)**: Playable multi-room dungeon mode powered by `APLG::DungeonAbstraction` (`EngineBridge.generate_dungeon_layout()`), featuring integer-snapped connected rooms, optional cycle loops, L-shaped corridor fallback, climbable interior platforms, Start/Exit `AncientDoor`, combat room slimes with full respawn on restart, Minimap, and full-dungeon Overview camera (`F`).
+- **`Scenes/DungeonMode.tscn` (`DungeonMode.gd`)**: Playable multi-room dungeon mode powered by `APLG::DungeonAbstraction` (Pass 4 restored to reference `populate_container()`), featuring integer-snapped connected rooms, medieval fantasy HUD (`UIThemeHelper.gd`), unified map controls (`-`/`+` zoom, `_`/`M` minimize, `[]`/`Tab` maximize), Start/Exit `AncientDoor`, patrol slimes with full respawn on restart, and Overview camera (`F`).
 - **`Scenes/DungeonPreview.tscn` (`DungeonGeneratorView.gd`)**: Standalone visual inspector for `DungeonAbstraction` layouts with auto-fit camera (`F`), regeneration (`G`), zoom, room-role shading, and MST/shared-edge overlays.
 - **`Scenes/Player.tscn` (`PlayerRefactored.gd`)**: Component-based `CharacterBody2D` containing:
   - `Sprite2D` (`knight.png`, 8×8 grid of 32×32 frames, scaled `1.5×` at `position = (0, -3.5)`)
